@@ -27,6 +27,7 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "inbox", func(_ context.Context, request protocol.InboxRequest) ([]protocol.Message, error) {
 		return node.inbox(request.Mailbox), nil
 	})
+	handle(mux, "mailboxes", func(context.Context, nothing) ([]string, error) { return node.openMailboxes(), nil })
 	handle(mux, "devices", func(context.Context, nothing) (protocol.DeviceList, error) { return node.listDevices(), nil })
 	handle(mux, "invite", func(context.Context, nothing) (protocol.Invitation, error) { return node.invite() })
 	handle(mux, "join", func(ctx context.Context, invitation protocol.Invitation) (protocol.Device, error) {

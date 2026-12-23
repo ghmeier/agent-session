@@ -28,7 +28,7 @@ var version string
 
 const usage = `ase, short for agent-session, lets agent sessions on your devices find and message each other.
 
-  ase who                       list the sessions
+  ase who                       list the sessions, and the mailboxes that programs read
   ase send <work> [message]     send to the session on a branch, ticket key, pull request, or plan
   ase send @<name> [message]    leave a message in a program's mailbox, such as @opr, or @opr@<device>
   ase reply <message> [text]    answer a message
@@ -146,6 +146,13 @@ func who(ctx context.Context, node *client.Client) error {
 	sessions, err := sortedSessions(ctx, node)
 	if err != nil {
 		return err
+	}
+	mailboxes, err := node.Mailboxes(ctx)
+	if err != nil {
+		return err
+	}
+	if len(mailboxes) > 0 {
+		defer fmt.Printf("\nMailboxes that a program is reading: %s\n", strings.Join(mailboxes, ", "))
 	}
 	if len(sessions) == 0 {
 		fmt.Println("No agent sessions are running with the agent-session plugin.")

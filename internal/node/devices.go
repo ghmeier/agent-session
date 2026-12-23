@@ -215,7 +215,7 @@ func (node *Node) addDevice(device Device) (name string, err error) {
 			device.Name = fmt.Sprintf("%s-%d", wanted, number)
 		}
 		state.Devices = append(state.Devices, device)
-		node.remote[device.ID] = nil
+		node.remote[device.ID] = protocol.DeviceStatus{}
 		return nil
 	})
 	return device.Name, err
@@ -284,6 +284,9 @@ func (node *Node) keepConnected() error {
 	return err
 }
 
+// Agents read these names in their instructions, so another device cannot put anything else there.
+var mailboxName = regexp.MustCompile(`^@[A-Za-z0-9_-]{1,40}$`)
+
 func (node *Node) refreshDevices(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, peerTimeout)
 	defer cancel()
@@ -305,7 +308,8 @@ func (node *Node) refreshDevices(ctx context.Context) {
 			for index := range status.Sessions {
 				status.Sessions[index].Device, status.Sessions[index].DeviceID = device.Name, device.ID
 			}
-			node.remote[device.ID] = status.Sessions
+			status.Mailboxes = slices.DeleteFunc(status.Mailboxes, func(mailbox string) bool { return !mailboxName.MatchString(mailbox) })
+			node.remote[device.ID] = status
 		})
 	}
 	group.Wait()
@@ -316,7 +320,7 @@ func (node *Node) greeted(id string, greeting protocol.Greeting) protocol.Device
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
 	node.learnRoute(id, greeting.Route)
-	status := protocol.DeviceStatus{Route: route, Sessions: slices.Clone(node.state.Sessions)}
+	status := protocol.DeviceStatus{Route: route, Sessions: slices.Clone(node.state.Sessions), Mailboxes: node.ownMailboxes()}
 	for index := range status.Sessions {
 		status.Sessions[index].Directory, status.Sessions[index].ProcessID, status.Sessions[index].ProcessName = "", 0, ""
 	}

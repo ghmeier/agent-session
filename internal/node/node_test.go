@@ -741,6 +741,37 @@ func TestAMessageReachesAMailboxOnTheDeviceItNames(t *testing.T) {
 	}
 }
 
+func TestAMailboxIsOpenOnEveryDeviceWhileAProgramReadsIt(t *testing.T) {
+	const mailbox = "@opr"
+	fabric := newFabric()
+	laptop, laptopClient := fabric.add(t, "laptop")
+	desktop, desktopClient := fabric.add(t, "desktop")
+	joinDevices(t, laptopClient, desktopClient)
+	mailboxes := func() [2][]string {
+		maintain(t, laptop, desktop)
+		here, err := laptopClient.Mailboxes(t.Context())
+		there, otherError := desktopClient.Mailboxes(t.Context())
+		if err != nil || otherError != nil {
+			t.Fatal(err, otherError)
+		}
+		return [2][]string{here, there}
+	}
+	if _, err := laptopClient.Inbox(t.Context(), mailbox); err != nil {
+		t.Fatal(err)
+	}
+
+	whileRead := mailboxes()
+	laptop.now = func() time.Time { return time.Now().Add(mailboxOpenTime) }
+	afterwards := mailboxes()
+
+	if !slices.Equal(whileRead[0], []string{mailbox}) || !slices.Equal(whileRead[1], []string{mailbox + "@laptop"}) {
+		t.Fatalf("while read: %q", whileRead)
+	}
+	if len(afterwards[0]) != 0 || len(afterwards[1]) != 0 {
+		t.Fatalf("afterwards: %q", afterwards)
+	}
+}
+
 func TestTwoDevicesConnectThroughTheRealConnector(t *testing.T) {
 	if _, err := findLinkProgram(); err != nil {
 		t.Skip(err)
