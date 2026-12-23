@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/ghmeier/agent-session/internal/protocol"
@@ -89,7 +90,7 @@ func (client *Client) RemoveDevice(ctx context.Context, name string) error {
 }
 
 func (client *Client) SetRelay(ctx context.Context, relay string) error {
-	return client.call(ctx, "relay", protocol.Greeting{Relay: relay}, nil)
+	return client.call(ctx, "relay", protocol.Route{Relay: relay}, nil)
 }
 
 type ConnectionError struct{ Err error }
@@ -110,6 +111,10 @@ func (client *Client) call(ctx context.Context, name string, body, result any) e
 	}
 	response, err := client.http.Do(request)
 	if err != nil {
+		var failure *url.Error
+		if errors.As(err, &failure) {
+			err = failure.Err
+		}
 		return ConnectionError{Err: err}
 	}
 	defer response.Body.Close()

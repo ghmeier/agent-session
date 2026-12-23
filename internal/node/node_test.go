@@ -2,11 +2,15 @@ package node
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,6 +76,7 @@ type fabric struct {
 	nodes       map[string]*Node
 	reachable   atomic.Bool
 	onDial      func()
+	addresses   map[string][]string
 	loseAnswers atomic.Bool
 }
 
@@ -83,6 +88,7 @@ type fabricNetwork struct {
 }
 
 func (network fabricNetwork) Start(string) (string, error) { return network.id, nil }
+func (network fabricNetwork) Addresses() []string          { return network.fabric.addresses[network.id] }
 func (network fabricNetwork) Stop()                        { network.stops.Add(1) }
 
 type answerless struct{ http.ResponseWriter }
@@ -90,7 +96,7 @@ type answerless struct{ http.ResponseWriter }
 func (answerless) Write([]byte) (int, error) { return 0, errors.New("the connection was lost") }
 func (answerless) WriteHeader(int)           {}
 
-func (network fabricNetwork) Dial(_ context.Context, device, _ string) (net.Conn, error) {
+func (network fabricNetwork) Dial(_ context.Context, device string, _ protocol.Route) (net.Conn, error) {
 	if network.fabric.onDial != nil {
 		network.fabric.onDial()
 	}
@@ -126,10 +132,12 @@ func newFabric() *fabric {
 	return fabric
 }
 
+func idOf(name string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(name))) }
+
 func (fabric *fabric) add(t *testing.T, name string) (*Node, *client.Client) {
 	t.Helper()
 	node := newNode(t, name)
-	id := "id" + name
+	id := idOf(name)
 	node.network = fabricNetwork{T: t, fabric: fabric, id: id, stops: &atomic.Int64{}}
 	fabric.nodes[id] = node
 	return node, connect(t, node.LocalHandler())
@@ -222,7 +230,7 @@ func TestAMessageFromOneDeviceIsNotPassedOnToAThird(t *testing.T) {
 	joinDevices(t, laptop, server)
 	register(t, server, "worker", "issue-12-api")
 	maintain(t, laptopNode)
-	fromDesktop := connect(t, laptopNode.PeerHandler("iddesktop"))
+	fromDesktop := connect(t, laptopNode.PeerHandler(idOf("desktop")))
 
 	if _, err := fromDesktop.Send(t.Context(), protocol.Message{ID: "a1", Target: "worker", Text: "Hello."}); err != nil {
 		t.Fatal(err)
@@ -324,7 +332,12 @@ func TestAnInvitationWorksOnceAndNotAfterItExpires(t *testing.T) {
 	}
 	laptopNode.now = func() time.Time { return time.Now().Add(invitationLifetime + time.Second) }
 
-	for name, code := range map[string]string{"used": used, "expired": expired.Code, "guessed": "idlaptop.GUESS"} {
+	guess, err := json.Marshal(invitationCode{ID: idOf("laptop"), Secret: "GUESS"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guessed := base64.RawURLEncoding.EncodeToString(guess)
+	for name, code := range map[string]string{"used": used, "expired": expired.Code, "guessed": guessed} {
 		if _, err := stranger.Join(t.Context(), code); err == nil {
 			t.Errorf("a stranger joined with a code that was %s", name)
 		}
@@ -366,8 +379,8 @@ func TestOnlyAPairedDeviceMaySeeSessionsOrSendAndNoDeviceMayDoMore(t *testing.T)
 			return err
 		},
 	}
-	paired := connect(t, laptopNode.PeerHandler("iddesktop"))
-	stranger := connect(t, laptopNode.PeerHandler("idstranger"))
+	paired := connect(t, laptopNode.PeerHandler(idOf("desktop")))
+	stranger := connect(t, laptopNode.PeerHandler(idOf("stranger")))
 
 	for name, call := range calls {
 		if err := call(stranger); err == nil {
@@ -452,6 +465,27 @@ func TestDevicesThatShareANameStayApart(t *testing.T) {
 	if name := laptopNode.devices()[0].Name; name != "laptop-2" {
 		t.Fatalf("name = %q", name)
 	}
+}
+
+func TestPairedDevicesKnowEachOthersCurrentAddresses(t *testing.T) {
+	fabric := newFabric()
+	fabric.addresses = map[string][]string{idOf("laptop"): {"192.0.2.1:4000"}, idOf("desktop"): {"192.0.2.2:4000"}}
+	laptopNode, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	check := func(when string) {
+		t.Helper()
+		here, there := desktopNode.devices()[0].Addresses, laptopNode.devices()[0].Addresses
+		if !slices.Equal(here, fabric.addresses[idOf("laptop")]) || !slices.Equal(there, fabric.addresses[idOf("desktop")]) {
+			t.Fatalf("%s: desktop knows %v and laptop knows %v", when, here, there)
+		}
+	}
+
+	joinDevices(t, laptop, desktop)
+	check("after pairing")
+
+	fabric.addresses[idOf("desktop")] = []string{"192.0.2.3:4000"}
+	maintain(t, desktopNode)
+	check("after a move")
 }
 
 func TestJoiningTakesOverTheRelay(t *testing.T) {
