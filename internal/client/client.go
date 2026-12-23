@@ -90,9 +90,13 @@ func (client *Client) Devices(ctx context.Context) (protocol.DeviceList, error) 
 	return list, client.call(ctx, "devices", struct{}{}, &list)
 }
 
-func (client *Client) Invite(ctx context.Context) (protocol.Invitation, error) {
+func (client *Client) Invite(ctx context.Context, request protocol.InviteRequest) (protocol.Invitation, error) {
 	var invitation protocol.Invitation
-	return invitation, client.call(ctx, "invite", struct{}{}, &invitation)
+	return invitation, client.call(ctx, "invite", request, &invitation)
+}
+
+func (client *Client) Revoke(ctx context.Context) error {
+	return client.call(ctx, "revoke", struct{}{}, nil)
 }
 
 func (client *Client) Join(ctx context.Context, code string) (protocol.Device, error) {

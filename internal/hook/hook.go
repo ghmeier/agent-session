@@ -19,7 +19,10 @@ import (
 // Claude Code wakes an idle session when an asyncRewake hook exits with this code, and shows it standard error.
 const wakeExitCode = 2
 
-const reconnectDelay = time.Second
+const (
+	reconnectDelay   = time.Second
+	joinPollInterval = 200 * time.Millisecond
+)
 
 const introduction = "Other agent sessions on the user's devices can message this one, and you can message them. " +
 	"`ase who` lists them. `ase send <branch, ticket key, pull request, plan, or session id> \"<message>\"` " +
@@ -57,6 +60,9 @@ type Runner struct {
 	Input  io.Reader
 	Output io.Writer
 	Errors io.Writer
+
+	// JoinWait is how long a new session waits for a device that this one is joining by itself.
+	JoinWait time.Duration
 }
 
 func (runner Runner) Run(ctx context.Context) error {
@@ -99,6 +105,10 @@ func (runner Runner) Run(ctx context.Context) error {
 
 func (runner Runner) mailboxIntroduction(ctx context.Context) string {
 	mailboxes, err := runner.Client.Mailboxes(ctx)
+	for deadline := time.Now().Add(runner.JoinWait); err == nil && len(mailboxes) == 0 && time.Now().Before(deadline); {
+		time.Sleep(joinPollInterval)
+		mailboxes, err = runner.Client.Mailboxes(ctx)
+	}
 	if err != nil || len(mailboxes) == 0 {
 		return ""
 	}

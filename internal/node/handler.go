@@ -29,7 +29,13 @@ func (node *Node) LocalHandler() http.Handler {
 	})
 	handle(mux, "mailboxes", func(context.Context, nothing) ([]string, error) { return node.openMailboxes(), nil })
 	handle(mux, "devices", func(context.Context, nothing) (protocol.DeviceList, error) { return node.listDevices(), nil })
-	handle(mux, "invite", func(context.Context, nothing) (protocol.Invitation, error) { return node.invite() })
+	handle(mux, "invite", func(_ context.Context, request protocol.InviteRequest) (protocol.Invitation, error) {
+		if request.Reusable {
+			return node.inviteReusably()
+		}
+		return node.invite()
+	})
+	handle(mux, "revoke", func(context.Context, nothing) (nothing, error) { return nothing{}, node.revoke() })
 	handle(mux, "join", func(ctx context.Context, invitation protocol.Invitation) (protocol.Device, error) {
 		return node.join(ctx, invitation.Code)
 	})

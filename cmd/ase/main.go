@@ -36,6 +36,8 @@ const usage = `ase, short for agent-session, lets agent sessions on your devices
   ase inbox @<name>             print a mailbox's messages of the last 7 days as JSON
   ase device                    list the devices paired with this one
   ase device invite             print a code that pairs another device, once, within 10 minutes
+  ase device invite --reusable  print a code that pairs any number of devices until it is revoked
+  ase device revoke             end that code, and unpair the devices that joined with it
   ase device join <code>        pair with the device that printed the code
   ase device remove <name>      stop trusting a device
   ase device relay <url|off>    set the relay that connects devices on different networks
@@ -45,7 +47,10 @@ const usage = `ase, short for agent-session, lets agent sessions on your devices
 A message that is not on the command line is read from standard input. A program sends with
 --from @<name> before the work, and answers then arrive in its mailbox.`
 
-const hookTimeout = 10 * time.Second
+const (
+	hookTimeout = 15 * time.Second
+	joinWait    = 5 * time.Second
+)
 
 const outsideSender = "outside any agent session: the user, or a program they run such as opr"
 
@@ -113,6 +118,9 @@ func runHook(ctx context.Context, node *client.Client, arguments []string) (int,
 		return 1, errors.New("hook needs the agent, claude or codex")
 	}
 	runner := hook.Runner{Client: node, Agent: arguments[0], Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr}
+	if os.Getenv(nodeserver.JoinVariable) != "" {
+		runner.JoinWait = joinWait
+	}
 	if slices.Contains(arguments, "--wait") {
 		return runner.Wait(untilParentEnds(ctx))
 	}
@@ -284,8 +292,22 @@ func device(ctx context.Context, node *client.Client, arguments []string) error 
 	switch {
 	case len(arguments) == 0:
 		return listDevices(ctx, node)
+	case slices.Equal(arguments, []string{"invite", "--reusable"}):
+		invitation, err := node.Invite(ctx, protocol.InviteRequest{Reusable: true})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s\n\nAnyone with this code can pair until you run ase device revoke, so keep it like a password.\n"+
+			"A machine with it in the variable %s joins by itself. This device forgets it after 7 days without contact.\n", invitation.Code, nodeserver.JoinVariable)
+		return nil
+	case len(arguments) == 1 && arguments[0] == "revoke":
+		if err := node.Revoke(ctx); err != nil {
+			return err
+		}
+		fmt.Println("The reusable code no longer works, and the devices that joined with it are unpaired.")
+		return nil
 	case len(arguments) == 1 && arguments[0] == "invite":
-		invitation, err := node.Invite(ctx)
+		invitation, err := node.Invite(ctx, protocol.InviteRequest{})
 		if err != nil {
 			return err
 		}
@@ -311,7 +333,7 @@ func device(ctx context.Context, node *client.Client, arguments []string) error 
 		}
 		return node.SetRelay(ctx, relay)
 	}
-	return errors.New("device takes invite, join <code>, remove <name>, or relay <url|off>")
+	return errors.New("device takes invite, invite --reusable, revoke, join <code>, remove <name>, or relay <url|off>")
 }
 
 func listDevices(ctx context.Context, node *client.Client) error {
@@ -324,6 +346,9 @@ func listDevices(ctx context.Context, node *client.Client) error {
 		state := "not reachable now; messages wait for it"
 		if paired.Reachable {
 			state = "connected"
+		}
+		if paired.Temporary {
+			state += "; joined with the reusable code"
 		}
 		fmt.Printf("  %s: %s\n", paired.Name, state)
 	}

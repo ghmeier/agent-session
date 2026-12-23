@@ -17,6 +17,9 @@ import (
 const (
 	maintenanceInterval = 5 * time.Second
 	lifetimeWhenUnused  = 10 * time.Minute
+
+	// JoinVariable holds a reusable code. A machine that is new each time, such as a cloud session, pairs with it by itself.
+	JoinVariable = "ASE_JOIN"
 )
 
 func Serve(directory string) error {
@@ -42,6 +45,7 @@ func Serve(directory string) error {
 	if err != nil {
 		return err
 	}
+	node.standingCode = os.Getenv(JoinVariable)
 	socket := client.SocketPath(directory)
 	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -82,13 +86,13 @@ func (node *Node) makeWayForNewer(started time.Time, stop func(), local http.Han
 
 func (node *Node) maintainUntilUnneeded(server *http.Server, started time.Time) {
 	lastUsed := time.Now()
-	for range time.Tick(maintenanceInterval) {
+	for ; ; time.Sleep(maintenanceInterval) {
 		node.keepConnected()
 		sessions, _ := node.maintain(context.Background())
 		if requested := time.Unix(0, node.lastRequest.Load()); requested.After(lastUsed) {
 			lastUsed = requested
 		}
-		if sessions > 0 || node.waitsForDevice() {
+		if sessions > 0 || node.waitsForDevice() || node.acceptsNewDevices() {
 			lastUsed = time.Now()
 		}
 		// A new version was installed. The next client starts it, and waiting hooks connect again.
