@@ -4,7 +4,7 @@ status: active
 tags: [roadmap]
 created: 2026-12-23
 updated: 2026-12-23
-next_step: Try the plugin on a real machine with Claude Code and Codex.
+next_step: Merge the two branches, release v0.1.0, and try the plugin on a real machine.
 ---
 # Sessions that find and message each other
 
@@ -101,12 +101,12 @@ repeated delivery is ignored.
    minutes; the 65-minute wait is running.
 2. **One device.** The node, the protocol, hooks for Claude Code and Codex, `who`, `send`, `reply`, and `list`. Done and
    on `main`. Left: try the Codex hooks with the real program, and use the plugin on a real machine for a few days.
-3. **Replace the session code in `opr`**, in this order, each useful by itself:
-   1. Messages and answers. `opr` sends through `agent-session`, and its own `reply` tool gives way to
-      `agent-session reply`, so an answer reaches `opr` the same way it reaches another session.
-   2. Starting a session, usage limits, and links to documents.
+3. **Serve `opr`.** `agent-session` stays optional there: with it installed `opr` uses it, and without it `opr` works
+   as before, so the `claude` and `codex` providers stay. In this order, each useful by itself:
+   1. Messages and answers. Built, on a branch in `ghmeier/operator`. `opr` sends from the mailbox `@opr` and reads the
+      answers there, and its `reply` tool is left out when `agent-session` is installed.
+   2. Status, start, usage limits, and links to documents, where `agent-session` knows more than the providers do.
    3. The live chat (`watch`).
-   4. `agent-session` becomes the default, and the `claude` and `codex` providers are removed.
 4. **Your other devices.** Pairing with a key for each device, removal, and a connection on the same network. The node
    already forwards and holds messages for other nodes; this adds the connection and the trust. Gets its own plan.
 5. **Different networks and cloud sessions**, through iroh and a relay you run.
@@ -125,8 +125,5 @@ the last reply as an event, starting a session in a window, and the operator's o
 
 ## Open questions
 
-- How the operator in `opr` receives answers as events. Today a poll of `list` finds each new `last_reply`; the node
-  could push them instead.
 - Whether an agent should be able to answer without a permission prompt in manual mode. Allowing
   `Bash(agent-session:*)` covers a plain command, but not one the agent joins with another.
-- The license. `agent-plan` uses MIT.
