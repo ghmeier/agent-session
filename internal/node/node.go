@@ -179,6 +179,12 @@ func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.
 	if message.Target == "" || message.Text == "" {
 		return protocol.SendResult{}, errors.New("a message needs a target and a text")
 	}
+	if protocol.IsMailbox(message.Target) && message.DeviceID == "" {
+		var err error
+		if message.Target, message.DeviceID, err = node.locateMailbox(message.Target); err != nil {
+			return protocol.SendResult{}, err
+		}
+	}
 	message.ID, message.SentAt = strings.ToLower(rand.Text()[:12]), node.now()
 	if err := node.accept(message); err != nil {
 		return protocol.SendResult{}, err
@@ -189,6 +195,24 @@ func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.
 		return protocol.SendResult{}, nil
 	}
 	return protocol.SendResult{Recipient: &recipient}, nil
+}
+
+func (node *Node) locateMailbox(target string) (mailbox, deviceID string, err error) {
+	name, device, elsewhere := strings.Cut(target[1:], "@")
+	mailbox = "@" + name
+	if !elsewhere || sameDevice(device, node.device) {
+		return mailbox, "", nil
+	}
+	for _, paired := range node.devices() {
+		if sameDevice(device, paired.Name) {
+			return mailbox, paired.ID, nil
+		}
+	}
+	return "", "", fmt.Errorf("no paired device is named %q; ase device lists them", device)
+}
+
+func sameDevice(written, name string) bool {
+	return strings.EqualFold(written, name) || strings.EqualFold(written, strings.TrimSuffix(name, ".local"))
 }
 
 func (node *Node) recipient(message protocol.Message) (protocol.Session, bool) {
