@@ -43,6 +43,5 @@ Codex hook commands do not change either, because Codex asks the user to review 
 2. Output of `who`, `send`, and `device`. Done.
 3. `ase setup`. Done, and tried against the real `claude` and `codex` with empty configuration directories.
 4. A shorter README, and a Homebrew note that points to `ase setup`. Done.
-5. Review, merge, and release. The README describes `ase setup`, so release soon after merging.
-
-The code is on the branch `setup-and-clearer-output`, in an open pull request.
+5. Review and merge. Done, in #15.
+6. A release. The README on `main` already describes `ase setup`, which the latest release may not have yet.
