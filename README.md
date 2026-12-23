@@ -27,6 +27,20 @@ claude plugin marketplace add ghmeier/agent-session
 claude plugin install agent-session@agent-session
 ```
 
+or, for Codex:
+
+```bash
+codex plugin marketplace add ghmeier/agent-session
+codex plugin add agent-session@agent-session
+```
+
+Codex asks you to review the plugin's hooks before it runs them. Its sandbox also keeps `ase` from reaching the other
+sessions, so allow the command in `~/.codex/rules/default.rules`:
+
+```python
+prefix_rule(pattern=["ase"], decision="allow")
+```
+
 Sessions that you start afterwards join by themselves. In Claude Code's manual mode an agent asks you before it sends
 or answers; allow `Bash(ase:*)` in your settings to let it do so without asking.
 
@@ -100,7 +114,7 @@ nothing to configure. It messages sessions from its boards and shows their answe
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| Between steps, and before it stops | yes | built, not yet tried with the real program |
+| Between steps, and before it stops | yes | yes |
 | While idle | yes | no; the message arrives with your next prompt |
 
 ## How it works
