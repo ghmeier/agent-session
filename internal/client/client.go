@@ -61,6 +61,11 @@ func (client *Client) Inbox(ctx context.Context, mailbox string) ([]protocol.Mes
 	return messages, client.call(ctx, "inbox", protocol.InboxRequest{Mailbox: mailbox}, &messages)
 }
 
+func (client *Client) Mailboxes(ctx context.Context) ([]string, error) {
+	var mailboxes []string
+	return mailboxes, client.call(ctx, "mailboxes", struct{}{}, &mailboxes)
+}
+
 func (client *Client) Send(ctx context.Context, message protocol.Message) (protocol.SendResult, error) {
 	var result protocol.SendResult
 	return result, client.call(ctx, "send", message, &result)

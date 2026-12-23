@@ -73,7 +73,7 @@ func (runner Runner) Run(ctx context.Context) error {
 		if err := runner.register(ctx, event, status); err != nil {
 			return err
 		}
-		return runner.addContext(ctx, event, introduction)
+		return runner.addContext(ctx, event, introduction+runner.mailboxIntroduction(ctx))
 	case "UserPromptSubmit":
 		if err := runner.register(ctx, event, protocol.StatusBusy); err != nil {
 			return err
@@ -95,6 +95,16 @@ func (runner Runner) Run(ctx context.Context) error {
 		return runner.Client.End(ctx, event.SessionID)
 	}
 	return nil
+}
+
+func (runner Runner) mailboxIntroduction(ctx context.Context) string {
+	mailboxes, err := runner.Client.Mailboxes(ctx)
+	if err != nil || len(mailboxes) == 0 {
+		return ""
+	}
+	return " Programs that look after the user's work read these mailboxes: " + strings.Join(mailboxes, ", ") + ". " +
+		"Write to one with `ase send <mailbox> \"<message>\"` when you need something from outside your session, such as " +
+		"a decision while the user is away or work that no session is on. Say what you are working on and what you need."
 }
 
 func (runner Runner) Wait(ctx context.Context) (int, error) {

@@ -84,7 +84,8 @@ type Greeting struct {
 
 type DeviceStatus struct {
 	Route
-	Sessions []Session `json:"sessions"`
+	Sessions  []Session `json:"sessions"`
+	Mailboxes []string  `json:"mailboxes,omitempty"`
 }
 
 type PairRequest struct {

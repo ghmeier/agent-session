@@ -107,6 +107,20 @@ func TestAMessageArrivesInTheFormEachEventReads(t *testing.T) {
 	}
 }
 
+func TestANewSessionLearnsWhichMailboxesAreRead(t *testing.T) {
+	const mailbox = "@opr"
+	fixture := newFixture(t)
+	if _, err := fixture.client.Inbox(t.Context(), mailbox); err != nil {
+		t.Fatal(err)
+	}
+
+	fixture.run("claude", "SessionStart", `,"source":"startup"`)
+
+	if output := fixture.output.String(); !strings.Contains(output, mailbox) {
+		t.Fatalf("output = %s", output)
+	}
+}
+
 func TestASubagentsStepLeavesTheMessageForTheSession(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.send("Dates are in UTC.")

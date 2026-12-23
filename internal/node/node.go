@@ -24,6 +24,7 @@ import (
 const (
 	messageLifetime = 7 * 24 * time.Hour
 	peerTimeout     = 3 * time.Second
+	mailboxOpenTime = time.Minute
 
 	descriptionLimit = 200
 )
@@ -49,7 +50,8 @@ type Node struct {
 
 	mutex       sync.Mutex
 	state       state
-	remote      map[string][]protocol.Session
+	remote      map[string]protocol.DeviceStatus
+	inboxReads  map[string]time.Time
 	invitations []invitation
 	waiters     map[string]int
 	changed     chan struct{}
@@ -58,7 +60,7 @@ type Node struct {
 func New(device, directory string) (*Node, error) {
 	node := &Node{
 		device: device, path: filepath.Join(directory, "state.json"), network: &link{directory: directory},
-		remote:  map[string][]protocol.Session{},
+		remote: map[string]protocol.DeviceStatus{}, inboxReads: map[string]time.Time{},
 		running: process.Running, now: time.Now, waiters: map[string]int{}, changed: make(chan struct{}),
 	}
 	content, err := os.ReadFile(node.path)
@@ -160,7 +162,7 @@ func (node *Node) sessions() []protocol.Session {
 func (node *Node) knownSessions() []protocol.Session {
 	sessions := slices.Clone(node.state.Sessions)
 	for _, device := range node.state.Devices {
-		sessions = append(sessions, node.remote[device.ID]...)
+		sessions = append(sessions, node.remote[device.ID].Sessions...)
 	}
 	return sessions
 }
@@ -363,9 +365,33 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 	return taken, nil, node.save()
 }
 
+func (node *Node) ownMailboxes() []string {
+	var open []string
+	for mailbox, readAt := range node.inboxReads {
+		if node.now().Sub(readAt) < mailboxOpenTime {
+			open = append(open, mailbox)
+		}
+	}
+	slices.Sort(open)
+	return open
+}
+
+func (node *Node) openMailboxes() []string {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	open := node.ownMailboxes()
+	for _, device := range node.state.Devices {
+		for _, mailbox := range node.remote[device.ID].Mailboxes {
+			open = append(open, mailbox+"@"+device.Name)
+		}
+	}
+	return open
+}
+
 func (node *Node) inbox(mailbox string) []protocol.Message {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
+	node.inboxReads[mailbox] = node.now()
 	messages := []protocol.Message{}
 	for _, message := range node.state.Pending {
 		if message.Target == mailbox && message.DeviceID == "" {

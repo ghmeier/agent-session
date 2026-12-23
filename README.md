@@ -48,7 +48,7 @@ An idle Claude Code session gets a message right away. An idle Codex session get
 
 | Command | What it does |
 | --- | --- |
-| `ase who` | Lists the sessions, with their status and branch. |
+| `ase who` | Lists the sessions, with their status and branch, and the mailboxes that programs are reading. |
 | `ase send <work> [message]` | Sends to the session on a branch, ticket key, pull request, or plan, or to a session id. |
 | `ase reply <message> [text]` | Answers a message. |
 | `ase list` | Prints the sessions as JSON. |
@@ -61,7 +61,8 @@ An idle Claude Code session gets a message right away. An idle Codex session get
 sessions match, one on the branch comes first.
 
 A message left off the command line is read from standard input. A program sends with
-`ase send --from @<name> <work>` and reads the answers from its inbox.
+`ase send --from @<name> <work>` and reads the answers from its inbox. While a program reads a mailbox, new sessions on every paired device are told about
+it, so they can write to it when they need something.
 
 [`opr`](https://github.com/ghmeier/operator) uses `ase` automatically when it is on your `PATH`.
 
