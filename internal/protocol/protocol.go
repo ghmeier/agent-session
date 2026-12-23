@@ -1,0 +1,65 @@
+package protocol
+
+import "time"
+
+type Status string
+
+const (
+	StatusIdle    Status = "idle"
+	StatusBusy    Status = "busy"
+	StatusBlocked Status = "blocked"
+)
+
+type Reply struct {
+	Text string    `json:"text"`
+	At   time.Time `json:"at"`
+}
+
+type Session struct {
+	ID          string    `json:"id"`
+	Device      string    `json:"device"`
+	Agent       string    `json:"agent"`
+	Directory   string    `json:"directory"`
+	Repository  string    `json:"repository"`
+	Branch      string    `json:"branch"`
+	Status      Status    `json:"status"`
+	LastActive  time.Time `json:"last_active"`
+	LastReply   *Reply    `json:"last_reply,omitempty"`
+	ProcessID   int       `json:"process_id,omitempty"`
+	ProcessName string    `json:"process_name,omitempty"`
+}
+
+type Sender struct {
+	Session     string `json:"session,omitempty"`
+	Device      string `json:"device,omitempty"`
+	Description string `json:"description"`
+}
+
+type Message struct {
+	ID         string    `json:"id"`
+	Target     string    `json:"target"`
+	Repository string    `json:"repository,omitempty"`
+	From       Sender    `json:"from"`
+	InReplyTo  string    `json:"in_reply_to,omitempty"`
+	Text       string    `json:"text"`
+	SentAt     time.Time `json:"sent_at"`
+}
+
+type EndRequest struct {
+	Session string `json:"session"`
+}
+
+type ReceiveRequest struct {
+	Session string `json:"session"`
+	Wait    bool   `json:"wait"`
+}
+
+type ReplyRequest struct {
+	Message string `json:"message"`
+	From    Sender `json:"from"`
+	Text    string `json:"text"`
+}
+
+type SendResult struct {
+	Recipient *Session `json:"recipient,omitempty"`
+}

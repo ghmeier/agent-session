@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agent-session",
+  "description": "Lets agent sessions find and message each other by the work they are on.",
+  "author": {
+    "name": "Garret Meier"
+  },
+  "homepage": "https://github.com/ghmeier/agent-session",
+  "repository": "https://github.com/ghmeier/agent-session",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/codex-hooks.json",
+      "interface": {
+        "displayName": "agent-session",
+        "shortDescription": "Message other agent sessions by the work they are on",
+        "developerName": "Garret Meier",
+        "category": "Productivity"
+      }
+    }
+  }
+}

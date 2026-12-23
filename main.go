@@ -1,0 +1,257 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/ghmeier/agent-session/internal/checkout"
+	"github.com/ghmeier/agent-session/internal/client"
+	"github.com/ghmeier/agent-session/internal/hook"
+	nodeserver "github.com/ghmeier/agent-session/internal/node"
+	"github.com/ghmeier/agent-session/internal/process"
+	"github.com/ghmeier/agent-session/internal/protocol"
+)
+
+var version = "development"
+
+const usage = `agent-session lets agent sessions on this machine find and message each other.
+
+  agent-session who                       list the sessions
+  agent-session send <work> [message]     send to the session on a branch, a ticket key, or a session id
+  agent-session reply <message> [text]    answer a message
+  agent-session list                      print the sessions as JSON
+  agent-session hook <claude|codex>       handle an agent's hook; the plugin runs this
+  agent-session node                      serve this device's sessions; starts by itself
+
+A message that is not on the command line is read from standard input.`
+
+const hookTimeout = 10 * time.Second
+
+const outsideSender = "outside any agent session: the user, or a program they run such as opr"
+
+func main() {
+	code, err := run(os.Args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "agent-session:", err)
+	}
+	os.Exit(code)
+}
+
+func run(arguments []string) (int, error) {
+	if len(arguments) == 0 || slices.Contains([]string{"help", "--help", "-h"}, arguments[0]) {
+		fmt.Println(usage)
+		return 0, nil
+	}
+	if arguments[0] == "--version" {
+		fmt.Println(version)
+		return 0, nil
+	}
+	directory, err := client.StateDirectory()
+	if err != nil {
+		return 1, err
+	}
+	ctx, node := context.Background(), client.Local(directory)
+	command, rest := arguments[0], arguments[1:]
+	switch command {
+	case "who":
+		err = who(ctx, node)
+	case "list":
+		err = list(ctx, node)
+	case "send":
+		err = send(ctx, node, rest)
+	case "reply":
+		err = reply(ctx, node, rest)
+	case "hook":
+		return runHook(ctx, node, rest)
+	case "node":
+		err = nodeserver.Serve(directory)
+	default:
+		err = fmt.Errorf("there is no command %q; run agent-session help", command)
+	}
+	if err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
+
+func runHook(ctx context.Context, node *client.Client, arguments []string) (int, error) {
+	if len(arguments) == 0 || !slices.Contains([]string{"claude", "codex"}, arguments[0]) {
+		return 1, errors.New("hook needs the agent, claude or codex")
+	}
+	runner := hook.Runner{Client: node, Agent: arguments[0], Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr}
+	if slices.Contains(arguments, "--wait") {
+		return runner.Wait(untilParentEnds(ctx))
+	}
+	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
+	defer cancel()
+	if err := runner.Run(ctx); err != nil {
+		return 1, err
+	}
+	return 0, nil
+}
+
+func untilParentEnds(ctx context.Context) context.Context {
+	ctx, cancel := context.WithCancel(ctx)
+	parent := os.Getppid()
+	go func() {
+		for os.Getppid() == parent {
+			time.Sleep(time.Second)
+		}
+		cancel()
+	}()
+	return ctx
+}
+
+func sortedSessions(ctx context.Context, node *client.Client) ([]protocol.Session, error) {
+	sessions, err := node.Sessions(ctx)
+	slices.SortFunc(sessions, func(first, second protocol.Session) int { return second.LastActive.Compare(first.LastActive) })
+	return sessions, err
+}
+
+func who(ctx context.Context, node *client.Client) error {
+	sessions, err := sortedSessions(ctx, node)
+	if err != nil {
+		return err
+	}
+	if len(sessions) == 0 {
+		fmt.Println("No agent sessions are running with the agent-session plugin.")
+		return nil
+	}
+	table := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "STATUS\tAGENT\tDEVICE\tREPOSITORY\tBRANCH\tACTIVE\tSESSION")
+	for _, session := range sessions {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s ago\t%s\n", session.Status, session.Agent, session.Device, cmp.Or(session.Repository, session.Directory),
+			cmp.Or(session.Branch, "-"), time.Since(session.LastActive).Round(time.Second), session.ID)
+	}
+	return table.Flush()
+}
+
+func list(ctx context.Context, node *client.Client) error {
+	sessions, err := sortedSessions(ctx, node)
+	if err != nil {
+		return err
+	}
+	type listed struct {
+		ID         string          `json:"id"`
+		Name       string          `json:"name"`
+		Repository string          `json:"repository,omitempty"`
+		Branch     string          `json:"branch,omitempty"`
+		Status     protocol.Status `json:"status"`
+		LastActive time.Time       `json:"last_active"`
+		LastReply  *protocol.Reply `json:"last_reply,omitempty"`
+	}
+	output := struct {
+		Sessions []listed `json:"sessions"`
+	}{Sessions: []listed{}}
+	for _, session := range sessions {
+		output.Sessions = append(output.Sessions, listed{
+			ID: session.ID, Name: describe(session), Repository: session.Repository, Branch: session.Branch,
+			Status: session.Status, LastActive: session.LastActive, LastReply: session.LastReply,
+		})
+	}
+	return json.NewEncoder(os.Stdout).Encode(output)
+}
+
+var sessionID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+func send(ctx context.Context, node *client.Client, arguments []string) error {
+	if len(arguments) == 0 {
+		return errors.New("send needs the work or the session to send to")
+	}
+	target := arguments[0]
+	text, err := messageText(arguments[1:])
+	if err != nil {
+		return err
+	}
+	sessions, err := node.Sessions(ctx)
+	if err != nil {
+		return err
+	}
+	if sessionID.MatchString(target) && !slices.ContainsFunc(sessions, func(session protocol.Session) bool { return session.ID == target }) {
+		return fmt.Errorf("no running session has the id %s", target)
+	}
+	directory, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	result, err := node.Send(ctx, protocol.Message{
+		Target: target, Repository: checkout.At(directory).Repository, From: sender(sessions), Text: text,
+	})
+	if err != nil {
+		return err
+	}
+	if result.Recipient == nil {
+		fmt.Printf("No session is on %s. The next one on it gets the message, within 7 days.\n", target)
+		return nil
+	}
+	fmt.Printf("Sent to %s, which is %s.\n", describe(*result.Recipient), result.Recipient.Status)
+	return nil
+}
+
+func reply(ctx context.Context, node *client.Client, arguments []string) error {
+	if len(arguments) == 0 {
+		return errors.New("reply needs the id of the message it answers")
+	}
+	text, err := messageText(arguments[1:])
+	if err != nil {
+		return err
+	}
+	sessions, err := node.Sessions(ctx)
+	if err != nil {
+		return err
+	}
+	if err := node.Reply(ctx, protocol.ReplyRequest{Message: arguments[0], From: sender(sessions), Text: text}); err != nil {
+		return err
+	}
+	fmt.Println("Answered.")
+	return nil
+}
+
+func sender(sessions []protocol.Session) protocol.Sender {
+	table, err := process.Running()
+	if err != nil {
+		return protocol.Sender{Description: "an unknown sender"}
+	}
+	device, _ := os.Hostname()
+	for _, ancestor := range table.Ancestors(os.Getpid()) {
+		for _, session := range sessions {
+			if session.Device == device && session.ProcessID == ancestor.ID {
+				return protocol.Sender{Session: session.ID, Description: "another agent session, " + describe(session)}
+			}
+		}
+	}
+	return protocol.Sender{Description: outsideSender}
+}
+
+func describe(session protocol.Session) string {
+	place := cmp.Or(session.Repository, session.Directory)
+	if session.Branch != "" {
+		place += " on " + session.Branch
+	}
+	return fmt.Sprintf("%s in %s", session.Agent, place)
+}
+
+func messageText(arguments []string) (string, error) {
+	text := strings.Join(arguments, " ")
+	if len(arguments) == 0 {
+		content, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", err
+		}
+		text = string(content)
+	}
+	if text = strings.TrimSpace(text); text == "" {
+		return "", errors.New("the message is empty")
+	}
+	return text, nil
+}

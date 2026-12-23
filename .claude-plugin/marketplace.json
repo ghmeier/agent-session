@@ -1,0 +1,14 @@
+{
+  "name": "agent-session",
+  "description": "Lets agent sessions find and message each other by the work they are on.",
+  "owner": {
+    "name": "Garret Meier"
+  },
+  "plugins": [
+    {
+      "name": "agent-session",
+      "source": "./plugin",
+      "description": "Lets agent sessions find and message each other by the work they are on."
+    }
+  ]
+}
