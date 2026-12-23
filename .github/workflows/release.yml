@@ -9,13 +9,9 @@ permissions:
   contents: write
 
 jobs:
-  link:
-    uses: ./.github/workflows/link.yml
-    with:
-      darwin: true
   release:
-    needs: link
-    runs-on: ubuntu-latest
+    # Only a Mac can build for macOS, and it can build for Linux too.
+    runs-on: macos-latest
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -26,10 +22,10 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Get the connectors
-        uses: actions/download-artifact@v4
-        with:
-          path: link-programs
+      - name: Build the connector
+        run: |
+          brew install zig cargo-zigbuild
+          scripts/build-connector.sh
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
