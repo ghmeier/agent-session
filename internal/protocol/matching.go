@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode"
@@ -11,7 +12,7 @@ func IsMailbox(target string) bool {
 	return strings.HasPrefix(target, "@") && len(target) > 1
 }
 
-func (session Session) IsOn(work string) bool {
+func (session Session) isOnBranch(work string) bool {
 	return containsWholeWord(strings.ToLower(session.Branch), strings.ToLower(work))
 }
 
@@ -24,7 +25,7 @@ func (message Message) Recipient(sessions []Session) (Session, bool) {
 		if session.ID == message.Target {
 			return session, true
 		}
-		if session.ID != message.From.Session && session.IsOn(message.Target) {
+		if session.ID != message.From.Session && (session.isOnBranch(message.Target) || session.name(message.Target)) {
 			candidates = append(candidates, session)
 		}
 	}
@@ -32,15 +33,23 @@ func (message Message) Recipient(sessions []Session) (Session, bool) {
 		return Session{}, false
 	}
 	return slices.MaxFunc(candidates, func(first, second Session) int {
-		firstIsHere, secondIsHere := first.Repository == message.Repository, second.Repository == message.Repository
-		if firstIsHere != secondIsHere {
-			if firstIsHere {
-				return 1
-			}
-			return -1
-		}
-		return first.LastActive.Compare(second.LastActive)
+		return cmp.Or(
+			prefer(first.isOnBranch(message.Target), second.isOnBranch(message.Target)),
+			prefer(first.DeviceID == "", second.DeviceID == ""),
+			prefer(first.Repository == message.Repository, second.Repository == message.Repository),
+			first.LastActive.Compare(second.LastActive),
+		)
 	}), true
+}
+
+func prefer(first, second bool) int {
+	switch {
+	case first == second:
+		return 0
+	case first:
+		return 1
+	}
+	return -1
 }
 
 func containsWholeWord(text, word string) bool {

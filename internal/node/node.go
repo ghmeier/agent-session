@@ -118,6 +118,7 @@ func (node *Node) register(session protocol.Session) error {
 		session.Device, session.LastActive = node.device, node.now()
 		if known := state.session(session.ID); known != nil {
 			session.LastReply = known.LastReply
+			session.Mentions = session.Mentions.After(known.Mentions)
 			*known = session
 			return nil
 		}
@@ -153,6 +154,10 @@ func (node *Node) ownSessions() []protocol.Session {
 func (node *Node) sessions() []protocol.Session {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
+	return node.knownSessions()
+}
+
+func (node *Node) knownSessions() []protocol.Session {
 	sessions := slices.Clone(node.state.Sessions)
 	for _, device := range node.state.Devices {
 		sessions = append(sessions, node.remote[device.ID]...)
@@ -190,9 +195,6 @@ func (node *Node) recipient(message protocol.Message) (protocol.Session, bool) {
 	if message.DeviceID != "" {
 		name, paired := node.nameOf(message.DeviceID)
 		return protocol.Session{ID: message.Target, Device: name, DeviceID: message.DeviceID}, paired
-	}
-	if recipient, found := message.Recipient(node.ownSessions()); found {
-		return recipient, true
 	}
 	return message.Recipient(node.sessions())
 }
@@ -313,8 +315,13 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 		return nil, nil, nil
 	}
 	var taken []protocol.Message
+	known := node.knownSessions()
 	for _, message := range node.state.Pending {
-		if recipient, found := message.Recipient(node.state.Sessions); message.DeviceID == "" && found && recipient.ID == id {
+		candidates := known
+		if message.From.DeviceID != "" {
+			candidates = node.state.Sessions
+		}
+		if recipient, found := message.Recipient(candidates); message.DeviceID == "" && found && recipient.ID == id {
 			taken = append(taken, message)
 		}
 	}

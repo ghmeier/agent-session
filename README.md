@@ -20,29 +20,45 @@ brew install --cask ghmeier/tap/ase
 Or download the archive for your machine from the [releases](https://github.com/ghmeier/agent-session/releases) and put
 `ase` and `ase-link` on your `PATH`.
 
-Then add the plugin to Claude Code:
+Then add the plugin, and start a new session.
+
+Claude Code, where you can allow `Bash(ase:*)` in the settings to let agents send without asking you:
 
 ```bash
 claude plugin marketplace add ghmeier/agent-session
 claude plugin install agent-session@agent-session
 ```
 
-Sessions you start afterwards join automatically. To let agents send without asking you, allow `Bash(ase:*)` in Claude
-Code's settings.
+Codex, which asks you to review the plugin's hooks before it runs them:
 
-The plugin also has Codex hooks, but they are untested. An idle Codex session gets a message with your next prompt.
+```bash
+codex plugin marketplace add ghmeier/agent-session
+codex plugin add agent-session@agent-session
+```
+
+Codex's sandbox blocks `ase` until you allow it in `~/.codex/rules/default.rules`:
+
+```python
+prefix_rule(pattern=["ase"], decision="allow")
+```
+
+An idle Claude Code session gets a message right away. An idle Codex session gets it with your next prompt.
 
 ## Usage
 
 | Command | What it does |
 | --- | --- |
 | `ase who` | Lists the sessions, with their status and branch. |
-| `ase send <work> [message]` | Sends to a branch, a ticket key in a branch's name, or a session id. |
+| `ase send <work> [message]` | Sends to the session on a branch, ticket key, pull request, or plan, or to a session id. |
 | `ase reply <message> [text]` | Answers a message. |
 | `ase list` | Prints the sessions as JSON. |
 | `ase send @<name> [message]` | Leaves a message in a program's mailbox. |
 | `ase inbox @<name>` | Prints a mailbox's messages of the last 7 days as JSON. |
 | `ase device` | Lists the paired devices. |
+
+`<work>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), or an
+[agent-plan](https://github.com/ghmeier/agent-plan) document (its file, or a word of its file name). If several
+sessions match, one on the branch comes first.
 
 A message left off the command line is read from standard input. A program sends with
 `ase send --from @<name> <work>` and reads the answers from its inbox.
@@ -57,7 +73,7 @@ ase device join <code>     # on the other
 ```
 
 `ase who`, `send`, and `reply` then cover both. A paired device can see your sessions' agent, repository, branch,
-status, and last reply, and can message them. To unpair, run `ase device remove <name>` on both.
+status, last reply, and the pull requests and plans they named, and can message them. To unpair, run `ase device remove <name>` on both.
 
 Devices on the same network connect directly. On different networks, run an
 [iroh relay](https://github.com/n0-computer/iroh/tree/main/iroh-relay) that both can reach, with a token in its
@@ -90,5 +106,11 @@ make install-link   # builds ~/.local/bin/ase-link
 make test
 ```
 
-To release, push a `v*` tag. The workflow publishes to GitHub and updates the Homebrew tap with the
-`HOMEBREW_TAP_TOKEN` secret.
+To release, on a Mac with Rust from [rustup](https://rustup.rs) and `gh` logged in to an account that can write to
+`ghmeier/homebrew-tap`:
+
+```bash
+brew install goreleaser zig cargo-zigbuild
+git tag v0.2.0 && git push origin v0.2.0
+make release   # publishes to GitHub and updates the Homebrew tap
+```

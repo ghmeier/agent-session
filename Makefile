@@ -1,4 +1,4 @@
-.PHONY: install install-link test
+.PHONY: install install-link test release
 
 VERSION := $(shell git describe --tags --always --dirty)
 
@@ -11,3 +11,7 @@ install-link:
 
 test:
 	go test -race ./...
+
+release:
+	scripts/build-connector.sh
+	GITHUB_TOKEN="$$(gh auth token)" HOMEBREW_TAP_TOKEN="$$(gh auth token)" goreleaser release --clean
