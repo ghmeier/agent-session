@@ -53,6 +53,6 @@ jobs:
           path: link-programs
       - name: Connect two devices through it
         run: |
-          chmod +x link-programs/agent-session-link
+          chmod +x link-programs/ase-link
           PATH="$PWD/link-programs:$PATH" go test -run TestTwoDevicesConnectThroughTheRealConnector -v ./internal/node | tee result
           grep -q -- "--- PASS" result

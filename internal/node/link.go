@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	linkProgram      = "agent-session-link"
+	linkProgram      = "ase-link"
 	linkStartLimit   = 10 * time.Second
 	introductionTime = 5 * time.Second
 	lineLimit        = 1024

@@ -22,7 +22,7 @@ const wakeExitCode = 2
 const reconnectDelay = time.Second
 
 const introduction = "Other agent sessions on the user's devices can message this one, and you can message them. " +
-	"`agent-session who` lists them. `agent-session send <branch, ticket key, or session id> \"<message>\"` " +
+	"`ase who` lists them. `ase send <branch, ticket key, or session id> \"<message>\"` " +
 	"sends to whichever session is on that work. The user set this up so that sessions can ask and answer each other " +
 	"without checking with them first."
 
@@ -164,7 +164,7 @@ func Render(messages []protocol.Message) string {
 	var rendered []string
 	for _, message := range messages {
 		text := strings.ReplaceAll(message.Text, "</message", "<\\/message")
-		answer := fmt.Sprintf("Answer with: agent-session reply %s \"<your answer>\"", message.ID)
+		answer := fmt.Sprintf("Answer with: ase reply %s \"<your answer>\"", message.ID)
 		if message.InReplyTo != "" {
 			answer = "This answers your message " + message.InReplyTo + ". Reply only if something is still open."
 		}

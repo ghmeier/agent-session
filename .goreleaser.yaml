@@ -8,7 +8,8 @@ before:
     - go test ./...
 
 builds:
-  - binary: agent-session
+  - main: ./cmd/ase
+    binary: ase
     env:
       - CGO_ENABLED=0
     flags:
@@ -28,7 +29,7 @@ archives:
     files:
       - LICENSE
       - README.md
-      - src: link-programs/{{ .Os }}_{{ .Arch }}/agent-session-link
+      - src: link-programs/{{ .Os }}_{{ .Arch }}/ase-link
         strip_parent: true
         info:
           mode: 0755
@@ -44,10 +45,10 @@ changelog:
       - "^test:"
 
 homebrew_casks:
-  - name: agent-session
+  - name: ase
     binaries:
-      - agent-session
-      - agent-session-link
+      - ase
+      - ase-link
     homepage: https://github.com/ghmeier/agent-session
     description: Lets coding agent sessions find and message each other
     repository:
@@ -61,5 +62,5 @@ homebrew_casks:
       post:
         install_steps: |
           on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/agent-session", "{{ .StagedPath }}/agent-session-link"]
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/ase", "{{ .StagedPath }}/ase-link"]
           end

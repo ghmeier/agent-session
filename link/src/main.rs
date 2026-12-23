@@ -55,7 +55,7 @@ async fn run() -> Result<()> {
     let directory = PathBuf::from(
         std::env::args()
             .nth(1)
-            .context("usage: agent-session-link <directory>, with the relay on standard input")?,
+            .context("usage: ase-link <directory>, with the relay on standard input")?,
     );
     let mut relay = String::new();
     std::io::stdin().lock().read_line(&mut relay)?;
