@@ -97,8 +97,7 @@ repeated delivery is ignored.
 
 ## Steps
 
-1. **Prove the wake.** An idle Claude Code session receives a message through a waiting hook. Done for one and eleven
-   minutes; the 65-minute wait is running.
+1. **Prove the wake.** An idle Claude Code session receives a message through a waiting hook. Done, after one, eleven, and 65 minutes.
 2. **One device.** The node, the protocol, hooks for Claude Code and Codex, `who`, `send`, `reply`, and `list`. Done and
    on `main`. Left: try the Codex hooks with the real program, and use the plugin on a real machine for a few days.
 3. **Serve `opr`.** `agent-session` stays optional there: with it installed `opr` uses it, and without it `opr` works
@@ -117,7 +116,7 @@ the last reply as an event, starting a session in a window, and the operator's o
 
 ## Risks
 
-- **The waiting hook may not last.** If a long wait is cut off, idle sessions stop receiving. Step 1 settles this.
+- **The waiting hook may not last.** If a long wait is cut off, idle sessions stop receiving. It held for 65 minutes; a night is not tried.
 - **Codex may not wake when idle.** Its messages would wait for the next turn, which is what happens today.
 - **Hooks change.** Keep each agent's hooks in one adapter, and test against its real program.
 - **Two operators**, once there are several devices. Step 4 has to settle which one acts.
