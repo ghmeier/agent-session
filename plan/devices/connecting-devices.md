@@ -4,7 +4,7 @@ status: active
 tags: []
 created: 2026-12-23
 updated: 2026-12-23
-next_step: Pair two real devices, on one network and then through a relay.
+next_step: Release v0.1.0, then pair two real devices, on one network and through a relay.
 ---
 # Connecting devices
 
@@ -27,7 +27,7 @@ Pair two devices once. Afterwards sessions on both find and message each other b
 
 ## Steps
 
-1. **Pairing, removal, same network, relay.** Built.
+1. **Pairing, removal, same network, relay.** Done, in #2.
 2. **Real devices.** Try it between two, also with a VPN on, and with a relay on a real host.
 3. **Cloud sessions.** The connector uses the proxy and certificates of its surroundings, so a session whose network
    policy allows the relay's host should reach it. Needs a relay to try, and a way to pair a machine that is new each time.

@@ -105,8 +105,9 @@ repeated delivery is ignored.
    as before, so the `claude` and `codex` providers stay. In this order, each useful by itself:
    1. Messages and answers. Done, in `ghmeier/operator` #96. `opr` sends from the mailbox `@opr` and reads the
       answers there, and its `reply` tool is left out when `agent-session` is installed.
-   2. Status, start, usage limits, and links to documents, where `agent-session` knows more than the providers do.
-   3. The live chat (`watch`).
+   2. Sessions of paired devices on the boards. Done, in `ghmeier/operator` #97.
+   3. The live chat (`watch`) and links to documents for sessions on other devices. Both show one device more of a
+      conversation than its last reply, so they wait for the user's decision.
 4. **Your other devices**, and 5. **different networks**: [[plan/devices/connecting-devices.md]].
 
 ### What `opr` does today that has to survive
