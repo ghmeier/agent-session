@@ -45,4 +45,4 @@ Codex hook commands do not change either, because Codex asks the user to review 
 4. A shorter README, and a Homebrew note that points to `ase setup`. Done.
 5. Review, merge, and release. The README describes `ase setup`, so release soon after merging.
 
-The code is on the branch `setup-and-clearer-output`, not committed yet.
+The code is on the branch `setup-and-clearer-output`, in an open pull request.
