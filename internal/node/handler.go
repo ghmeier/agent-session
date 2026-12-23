@@ -35,8 +35,8 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "remove", func(_ context.Context, device protocol.Device) (nothing, error) {
 		return nothing{}, node.removeDevice(device.Name)
 	})
-	handle(mux, "relay", func(_ context.Context, greeting protocol.Greeting) (nothing, error) {
-		return nothing{}, node.setRelay(greeting.Relay)
+	handle(mux, "relay", func(_ context.Context, route protocol.Route) (nothing, error) {
+		return nothing{}, node.setRelay(route.Relay)
 	})
 	handle(mux, "send", node.send)
 	handle(mux, "reply", func(ctx context.Context, reply protocol.ReplyRequest) (nothing, error) {

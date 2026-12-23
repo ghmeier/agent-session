@@ -72,19 +72,24 @@ type SendResult struct {
 	Recipient *Session `json:"recipient,omitempty"`
 }
 
+type Route struct {
+	Relay     string   `json:"relay,omitempty"`
+	Addresses []string `json:"addresses,omitempty"`
+}
+
 type Greeting struct {
-	Relay string `json:"relay,omitempty"`
+	Route
 }
 
 type DeviceStatus struct {
-	Relay    string    `json:"relay,omitempty"`
+	Route
 	Sessions []Session `json:"sessions"`
 }
 
 type PairRequest struct {
 	Secret string `json:"secret"`
 	Name   string `json:"name"`
-	Relay  string `json:"relay,omitempty"`
+	Route
 }
 
 type PairAnswer struct {

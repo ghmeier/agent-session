@@ -4,10 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -20,18 +24,26 @@ import (
 const (
 	invitationLifetime = 10 * time.Minute
 	nameLimit          = 40
+	addressLimit       = 16
 )
 
 type Device struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Relay string `json:"relay,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	protocol.Route
 }
 
 type network interface {
 	Start(relay string) (id string, err error)
 	Stop()
-	Dial(ctx context.Context, device, relay string) (net.Conn, error)
+	Addresses() []string
+	Dial(ctx context.Context, device string, route protocol.Route) (net.Conn, error)
+}
+
+type invitationCode struct {
+	ID     string `json:"id"`
+	Secret string `json:"secret"`
+	protocol.Route
 }
 
 type invitation struct {
@@ -44,7 +56,7 @@ var errNotPaired = errors.New("this device is not paired with that one")
 
 func (node *Node) peer(device Device) *client.Client {
 	return client.New(func(ctx context.Context) (net.Conn, error) {
-		return node.network.Dial(ctx, device.ID, device.Relay)
+		return node.network.Dial(ctx, device.ID, device.Route)
 	})
 }
 
@@ -73,6 +85,10 @@ func (node *Node) relay() string {
 	return node.state.Relay
 }
 
+func (node *Node) route() protocol.Route {
+	return protocol.Route{Relay: node.relay(), Addresses: node.network.Addresses()}
+}
+
 func (node *Node) listDevices() protocol.DeviceList {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
@@ -85,7 +101,6 @@ func (node *Node) listDevices() protocol.DeviceList {
 }
 
 func (node *Node) invite() (protocol.Invitation, error) {
-	relay := node.relay()
 	node.joining.Add(1)
 	defer node.joining.Add(-1)
 	id, err := node.startNetwork()
@@ -96,11 +111,8 @@ func (node *Node) invite() (protocol.Invitation, error) {
 	node.mutex.Lock()
 	node.invitations = append(node.openInvitations(), created)
 	node.mutex.Unlock()
-	code := id + "." + created.secret
-	if relay != "" {
-		code += "@" + relay
-	}
-	return protocol.Invitation{Code: code}, nil
+	code, err := json.Marshal(invitationCode{ID: id, Secret: created.secret, Route: node.route()})
+	return protocol.Invitation{Code: base64.RawURLEncoding.EncodeToString(code)}, err
 }
 
 func (node *Node) openInvitations() []invitation {
@@ -108,37 +120,31 @@ func (node *Node) openInvitations() []invitation {
 }
 
 func (node *Node) join(ctx context.Context, code string) (protocol.Device, error) {
-	address, relay, _ := strings.Cut(strings.TrimSpace(code), "@")
-	id, secret, complete := strings.Cut(address, ".")
-	if !complete || id == "" || secret == "" || strings.ContainsAny(address, " \t\n") {
+	var invited invitationCode
+	content, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(code))
+	if err != nil || json.Unmarshal(content, &invited) != nil || !deviceID.MatchString(invited.ID) {
 		return protocol.Device{}, errors.New("that is not an invitation; copy the whole code that the other device printed")
 	}
-	if relay != "" {
-		if err := validateRelay(relay); err != nil {
-			return protocol.Device{}, err
-		}
-	}
+	route := usable(invited.Route)
 	node.joining.Add(1)
 	defer node.joining.Add(-1)
-	own := node.relay()
-	if own == "" && relay != "" {
-		if err := node.setRelay(relay); err != nil {
+	if node.relay() == "" && route.Relay != "" {
+		if err := node.setRelay(route.Relay); err != nil {
 			return protocol.Device{}, err
 		}
-		own = relay
 	}
 	ownID, err := node.startNetwork()
 	if err != nil {
 		return protocol.Device{}, err
 	}
-	if ownID == id {
+	if ownID == invited.ID {
 		return protocol.Device{}, errors.New("this invitation is from this device; run join on the other one")
 	}
-	inviter := Device{ID: id, Relay: relay}
-	answer, err := node.peer(inviter).Pair(ctx, protocol.PairRequest{Secret: secret, Name: node.device, Relay: own})
+	inviter := Device{ID: invited.ID, Route: route}
+	answer, err := node.peer(inviter).Pair(ctx, protocol.PairRequest{Secret: invited.Secret, Name: node.device, Route: node.route()})
 	var unreachable client.ConnectionError
 	if errors.As(err, &unreachable) {
-		return protocol.Device{}, errors.New("the other device could not be reached; both need to be awake, and on the same network or on a relay that both can use")
+		return protocol.Device{}, fmt.Errorf("the other device could not be reached; both need to be awake, and on the same network or on a relay that both can use (%w)", unreachable.Err)
 	}
 	if err != nil {
 		return protocol.Device{}, err
@@ -162,10 +168,7 @@ func (node *Node) pair(id string, request protocol.PairRequest) (protocol.PairAn
 	if accepted < 0 {
 		return protocol.PairAnswer{}, errors.New("the invitation was used or has expired; make a new one with ase device invite")
 	}
-	if request.Relay != "" && validateRelay(request.Relay) != nil {
-		request.Relay = ""
-	}
-	_, err := node.addDevice(Device{ID: id, Name: request.Name, Relay: request.Relay})
+	_, err := node.addDevice(Device{ID: id, Name: request.Name, Route: usable(request.Route)})
 	return protocol.PairAnswer{Name: node.device}, err
 }
 
@@ -253,11 +256,11 @@ func (node *Node) keepConnected() error {
 func (node *Node) refreshDevices(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, peerTimeout)
 	defer cancel()
-	relay := node.relay()
+	route := node.route()
 	var group sync.WaitGroup
 	for _, device := range node.devices() {
 		group.Go(func() {
-			status, err := node.peer(device).Greet(ctx, protocol.Greeting{Relay: relay})
+			status, err := node.peer(device).Greet(ctx, protocol.Greeting{Route: route})
 			node.mutex.Lock()
 			defer node.mutex.Unlock()
 			if node.state.device(withID(device.ID)) == nil {
@@ -267,7 +270,7 @@ func (node *Node) refreshDevices(ctx context.Context) {
 				delete(node.remote, device.ID)
 				return
 			}
-			node.learnRelay(device.ID, status.Relay)
+			node.learnRoute(device.ID, status.Route)
 			for index := range status.Sessions {
 				status.Sessions[index].Device, status.Sessions[index].DeviceID = device.Name, device.ID
 			}
@@ -278,23 +281,39 @@ func (node *Node) refreshDevices(ctx context.Context) {
 }
 
 func (node *Node) greeted(id string, greeting protocol.Greeting) protocol.DeviceStatus {
+	route := node.route()
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
-	node.learnRelay(id, greeting.Relay)
-	status := protocol.DeviceStatus{Relay: node.state.Relay, Sessions: slices.Clone(node.state.Sessions)}
+	node.learnRoute(id, greeting.Route)
+	status := protocol.DeviceStatus{Route: route, Sessions: slices.Clone(node.state.Sessions)}
 	for index := range status.Sessions {
 		status.Sessions[index].Directory, status.Sessions[index].ProcessID, status.Sessions[index].ProcessName = "", 0, ""
 	}
 	return status
 }
 
-func (node *Node) learnRelay(id, relay string) {
+func (node *Node) learnRoute(id string, route protocol.Route) {
+	route = usable(route)
 	device := node.state.device(withID(id))
-	if device == nil || device.Relay == relay || relay != "" && validateRelay(relay) != nil {
+	if device == nil || device.Relay == route.Relay && slices.Equal(device.Addresses, route.Addresses) {
 		return
 	}
-	device.Relay = relay
+	device.Route = route
 	node.save()
+}
+
+var deviceID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func usable(route protocol.Route) protocol.Route {
+	if route.Relay != "" && validateRelay(route.Relay) != nil {
+		route.Relay = ""
+	}
+	route.Addresses = slices.DeleteFunc(slices.Clone(route.Addresses), func(address string) bool {
+		_, err := netip.ParseAddrPort(address)
+		return err != nil
+	})
+	route.Addresses = route.Addresses[:min(len(route.Addresses), addressLimit)]
+	return route
 }
 
 func oneLine(text string, limit int) string {

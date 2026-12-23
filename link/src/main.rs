@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     io::BufRead,
+    net::SocketAddr,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Arc,
@@ -188,8 +189,11 @@ struct Link {
 impl Link {
     async fn open(
         &self,
-        device: EndpointId,
-        relay: Option<RelayConfig>,
+        Destination {
+            device,
+            relay,
+            addresses,
+        }: Destination,
     ) -> Result<(SendStream, RecvStream)> {
         let slot = self
             .connections
@@ -207,6 +211,9 @@ impl Link {
             return Ok(streams);
         }
         let mut address = EndpointAddr::new(device);
+        for direct in addresses {
+            address = address.with_ip_addr(direct);
+        }
         if let Some(relay) = relay {
             address = address.with_relay_url(relay.url.clone());
             if self.own_relay.as_ref() != Some(&relay.url) {
@@ -247,9 +254,21 @@ async fn connect_for_node(link: Arc<Link>, stream: UnixStream) -> Result<()> {
     let mut stream = BufReader::new(stream);
     let mut line = String::new();
     timeout(HANDSHAKE_LIMIT, stream.read_line(&mut line)).await??;
-    let opened = match parse_address(&line) {
-        Ok((device, relay)) => tokio::select! {
-            opened = link.open(device, relay) => opened,
+    if line == "addresses\n" {
+        let addresses: Vec<String> = link
+            .endpoint
+            .addr()
+            .ip_addrs()
+            .map(|address| address.to_string())
+            .collect();
+        stream
+            .write_all(format!("{}\n", addresses.join(" ")).as_bytes())
+            .await?;
+        return Ok(());
+    }
+    let opened = match parse_destination(&line) {
+        Ok(destination) => tokio::select! {
+            opened = link.open(destination) => opened,
             _ = stream.fill_buf() => bail!("the node gave up"),
         },
         Err(error) => Err(error),
@@ -276,14 +295,25 @@ async fn connect_for_node(link: Arc<Link>, stream: UnixStream) -> Result<()> {
     Ok(())
 }
 
-fn parse_address(line: &str) -> Result<(EndpointId, Option<RelayConfig>)> {
+struct Destination {
+    device: EndpointId,
+    relay: Option<RelayConfig>,
+    addresses: Vec<SocketAddr>,
+}
+
+fn parse_destination(line: &str) -> Result<Destination> {
     let mut parts = line.split_whitespace();
     let device = parts.next().context("no device was named")?.parse()?;
-    let relay = parts.next().map(parse_relay).transpose()?;
-    if parts.next().is_some() {
-        bail!("too much after the device");
-    }
-    Ok((device, relay))
+    let relay = match parts.next() {
+        None | Some("-") => None,
+        Some(relay) => Some(parse_relay(relay)?),
+    };
+    let addresses = parts.map(str::parse).collect::<Result<_, _>>()?;
+    Ok(Destination {
+        device,
+        relay,
+        addresses,
+    })
 }
 
 fn parse_relay(text: &str) -> Result<RelayConfig> {

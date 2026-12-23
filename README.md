@@ -58,7 +58,7 @@ From then on `who` lists the sessions of both, and `send`, `reply`, and mailboxe
 device. Pair each two devices that should talk. When the other device is asleep or has no sessions, a message waits on
 the sender's for up to 7 days.
 
-On the same network the devices find each other, with no service in between. A VPN can block that; most have a setting
+On the same network the devices connect directly, with no service in between. A VPN can block that; most have a setting
 that allows local network sharing.
 
 On different networks they need a relay that both can reach, which you run yourself. It is

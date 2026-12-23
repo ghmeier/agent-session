@@ -2,6 +2,7 @@ package node
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,13 +16,15 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ghmeier/agent-session/internal/protocol"
 )
 
 const (
 	linkProgram      = "ase-link"
 	linkStartLimit   = 10 * time.Second
 	introductionTime = 5 * time.Second
-	lineLimit        = 1024
+	lineLimit        = 4096
 	acceptPause      = 100 * time.Millisecond
 )
 
@@ -108,14 +111,28 @@ func (link *link) stop() {
 	<-link.stopped
 }
 
-func (link *link) Dial(ctx context.Context, device, relay string) (net.Conn, error) {
+func (link *link) Addresses() []string {
+	connection, err := net.Dial("unix", filepath.Join(link.directory, "link.socket"))
+	if err != nil {
+		return nil
+	}
+	defer connection.Close()
+	connection.SetDeadline(time.Now().Add(introductionTime))
+	answer, err := introduce(connection, "addresses")
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(answer)
+}
+
+func (link *link) Dial(ctx context.Context, device string, route protocol.Route) (net.Conn, error) {
 	var dialer net.Dialer
 	connection, err := dialer.DialContext(ctx, "unix", filepath.Join(link.directory, "link.socket"))
 	if err != nil {
 		return nil, err
 	}
 	cancelled := context.AfterFunc(ctx, func() { connection.Close() })
-	answer, err := introduce(connection, strings.TrimSpace(device+" "+relay))
+	answer, err := introduce(connection, strings.Join(append([]string{device, cmp.Or(route.Relay, "-")}, route.Addresses...), " "))
 	if !cancelled() && err == nil {
 		err = ctx.Err()
 	}
