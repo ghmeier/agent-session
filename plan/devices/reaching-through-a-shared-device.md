@@ -4,7 +4,7 @@ tags: []
 created: 2026-12-23
 updated: 2026-12-23
 status: active
-next_step: Step 1, sharing sessions and mailboxes one hop.
+next_step: Merge of pull request 15, then the output of who and device and the README on the branch reach-through-shared-device, then the pull request.
 ---
 # Reaching devices through a shared one
 
