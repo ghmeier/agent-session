@@ -2,7 +2,7 @@
 type: plan
 status: active
 created: 2026-12-23
-next_step: Start a new cloud session while the Mac is online and check that it pairs by itself.
+next_step: Decide whether cloud sessions should reach each other through the device they paired with.
 updated: 2026-12-23
 ---
 # Automatic pairing for cloud sessions
