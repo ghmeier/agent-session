@@ -2,7 +2,7 @@
 type: plan
 status: active
 created: 2026-12-23
-next_step: Release v0.1.4, add the setup script and ASE_JOIN to the environment, then try a new cloud session.
+next_step: When the Mac is online, check messages with the connector from #14, release v0.1.5, have the user set ASE_JOIN, then try a new cloud session.
 updated: 2026-12-23
 ---
 # Automatic pairing for cloud sessions
