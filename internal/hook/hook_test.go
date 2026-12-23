@@ -172,3 +172,14 @@ func TestASessionKeepsThePullRequestsAndPlansItsConversationNames(t *testing.T) 
 		t.Fatalf("sessions = %+v, %v", sessions, err)
 	}
 }
+
+func TestAMessageThatWasPassedOnNamesBothDevices(t *testing.T) {
+	sender := protocol.Sender{Description: "another agent session", Device: "vm-2"}
+	direct := Render([]protocol.Message{{ID: "a1", From: sender, Text: "Hello."}})
+	sender.Through = "laptop"
+	passedOn := Render([]protocol.Message{{ID: "a1", From: sender, Text: "Hello."}})
+
+	if !strings.Contains(passedOn, "on the device vm-2, passed on by the device laptop") || strings.Contains(direct, "passed on") {
+		t.Fatalf("passed on: %s\ndirect: %s", passedOn, direct)
+	}
+}

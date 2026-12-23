@@ -107,6 +107,9 @@ func (node *Node) listDevices() protocol.DeviceList {
 		_, reachable := node.remote[device.ID]
 		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: reachable, Temporary: device.Temporary})
 	}
+	for _, device := range node.sharedDevices() {
+		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: true, Through: device.through})
+	}
 	return list
 }
 
@@ -154,7 +157,7 @@ func (node *Node) revoke() error {
 		state.Reusable = ""
 		for _, device := range slices.Clone(state.Devices) {
 			if device.Temporary {
-				node.forget(state, device.ID)
+				node.remove(state, device.ID)
 			}
 		}
 		return nil
@@ -314,10 +317,9 @@ func (node *Node) addDevice(device Device) (name string, err error) {
 			device.Temporary = false
 		}
 		state.Devices = slices.DeleteFunc(state.Devices, withID(device.ID))
-		wanted := device.Name
-		for number := 2; device.Name == node.device || state.device(withName(device.Name)) != nil; number++ {
-			device.Name = fmt.Sprintf("%s-%d", wanted, number)
-		}
+		state.Removed = slices.DeleteFunc(state.Removed, func(id string) bool { return id == device.ID })
+		delete(node.sharedNames, device.ID)
+		device.Name = node.freeName(device.Name)
 		state.Devices = append(state.Devices, device)
 		node.remote[device.ID] = protocol.DeviceStatus{}
 		return nil
@@ -329,17 +331,29 @@ func (node *Node) removeDevice(name string) error {
 	return node.change(func(state *state) error {
 		device := state.device(withName(name))
 		if device == nil {
+			for _, shared := range node.sharedDevices() {
+				if shared.Name == name {
+					return fmt.Errorf("%s is not paired with this device; it is reached through %s, so remove it there", name, shared.through)
+				}
+			}
 			return fmt.Errorf("no paired device is named %s", name)
 		}
-		node.forget(state, device.ID)
+		node.remove(state, device.ID)
 		return nil
 	})
+}
+
+func (node *Node) remove(state *state, id string) {
+	node.forget(state, id)
+	state.Removed = append(state.Removed, id)
 }
 
 func (node *Node) forget(state *state, id string) {
 	delete(node.remote, id)
 	state.Devices = slices.DeleteFunc(state.Devices, withID(id))
-	state.Pending = slices.DeleteFunc(state.Pending, func(message protocol.Message) bool { return message.DeviceID == id })
+	state.Pending = slices.DeleteFunc(state.Pending, func(message protocol.Message) bool {
+		return slices.Contains([]string{message.DeviceID, message.ThroughID, message.From.DeviceID, message.From.ThroughID}, id)
+	})
 	node.invitations = slices.DeleteFunc(node.invitations, func(open invitation) bool { return open.usedBy == id })
 }
 
@@ -372,7 +386,17 @@ func validateRelay(relay string) error {
 func (node *Node) startNetwork() (id string, err error) {
 	node.connecting.Lock()
 	defer node.connecting.Unlock()
-	return node.network.Start(node.relay())
+	return node.startNetworkWith(node.relay())
+}
+
+func (node *Node) startNetworkWith(relay string) (id string, err error) {
+	id, err = node.network.Start(relay)
+	if err == nil {
+		node.mutex.Lock()
+		node.id = id
+		node.mutex.Unlock()
+	}
+	return id, err
 }
 
 func (node *Node) keepConnected() error {
@@ -387,7 +411,7 @@ func (node *Node) keepConnected() error {
 		node.network.Stop()
 		return nil
 	}
-	_, err := node.network.Start(relay)
+	_, err := node.startNetworkWith(relay)
 	return err
 }
 
@@ -419,9 +443,10 @@ func (node *Node) refreshDevices(ctx context.Context) {
 			}
 			node.learnRoute(device.ID, status.Route)
 			for index := range status.Sessions {
-				status.Sessions[index].Device, status.Sessions[index].DeviceID = device.Name, device.ID
+				session := &status.Sessions[index]
+				session.Device, session.DeviceID, session.Through = device.Name, device.ID, ""
 			}
-			status.Mailboxes = slices.DeleteFunc(status.Mailboxes, func(mailbox string) bool { return !mailboxName.MatchString(mailbox) })
+			status.Mailboxes = validMailboxes(status.Mailboxes)
 			node.remote[device.ID] = status
 		})
 	}
@@ -437,11 +462,10 @@ func (node *Node) greeted(id string, greeting protocol.Greeting) protocol.Device
 		device.LastSeen = node.now()
 		node.save()
 	}
-	status := protocol.DeviceStatus{Route: route, Sessions: slices.Clone(node.state.Sessions), Mailboxes: node.ownMailboxes()}
-	for index := range status.Sessions {
-		status.Sessions[index].Directory, status.Sessions[index].ProcessID, status.Sessions[index].ProcessName = "", 0, ""
+	return protocol.DeviceStatus{
+		Route: route, Sessions: withoutPlaces(node.state.Sessions), Mailboxes: node.ownMailboxes(),
+		AcceptsPassedOn: true, Shared: node.devicesToShareWith(id),
 	}
-	return status
 }
 
 func (node *Node) learnRoute(id string, route protocol.Route) {

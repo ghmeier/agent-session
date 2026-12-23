@@ -86,7 +86,7 @@ func (node *Node) makeWayForNewer(started time.Time, stop func(), local http.Han
 
 func (node *Node) maintainUntilUnneeded(server *http.Server, started time.Time) {
 	lastUsed := time.Now()
-	for ; ; time.Sleep(maintenanceInterval) {
+	for ; ; node.passOnFor(maintenanceInterval) {
 		node.keepConnected()
 		sessions, _ := node.maintain(context.Background())
 		if requested := time.Unix(0, node.lastRequest.Load()); requested.After(lastUsed) {
