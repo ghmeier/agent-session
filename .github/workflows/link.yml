@@ -2,39 +2,58 @@ name: link
 
 on:
   workflow_call:
+    inputs:
+      darwin:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  linux:
     strategy:
       matrix:
         include:
           - platform: linux_amd64
             runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
           - platform: linux_arm64
             runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-          - platform: darwin_amd64
-            runner: macos-latest
-            target: x86_64-apple-darwin
-          - platform: darwin_arm64
-            runner: macos-latest
-            target: aarch64-apple-darwin
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
-      - name: Set up Rust
-        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - name: Build
         working-directory: link
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: rustup update stable && rustup default stable && cargo build --release --locked
       - name: Keep the program
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
-          path: link/target/${{ matrix.target }}/release/agent-session-link
+          path: link/target/release/agent-session-link
+          if-no-files-found: error
+  # GitHub is often short of macOS runners, so only a release uses one, for both kinds of Mac.
+  darwin:
+    if: inputs.darwin
+    runs-on: macos-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Build
+        working-directory: link
+        run: |
+          rustup update stable && rustup default stable
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+      - name: Keep the program for Intel
+        uses: actions/upload-artifact@v4
+        with:
+          name: darwin_amd64
+          path: link/target/x86_64-apple-darwin/release/agent-session-link
+          if-no-files-found: error
+      - name: Keep the program for Apple silicon
+        uses: actions/upload-artifact@v4
+        with:
+          name: darwin_arm64
+          path: link/target/aarch64-apple-darwin/release/agent-session-link
           if-no-files-found: error
