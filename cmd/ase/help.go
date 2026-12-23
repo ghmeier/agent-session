@@ -1,0 +1,123 @@
+package main
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const usage = `ase lets agent sessions message each other by the work they are on.
+
+  ase setup                   set up Claude Code and Codex, or see what is missing with --check
+  ase who                     list the sessions and mailboxes that you can send to
+  ase send <work> [message]   send to the session on a branch, ticket key, pull request, or plan
+  ase reply <id> [message]    answer a message
+  ase device                  list your paired devices, or pair another
+
+ase help <command> explains one of them. ase list and ase inbox print JSON for programs.
+`
+
+var details = map[string]string{
+	"setup": `Usage: ase setup [--yes | --check]
+
+Installs the agent-session plugin in Claude Code and Codex, whichever you have, and asks whether each may run ase
+without your permission. Running it again changes only what is missing.
+
+  --yes     agree to those permissions without being asked, for scripts
+  --check   change nothing, and exit with 1 if something is missing
+`,
+	"who": `Usage: ase who
+
+Lists the sessions on this device and on paired ones, the most recently active first. WORK shows the latest pull request
+and plan that a session named. You can send to any of those, to its branch, or to its session id.
+`,
+	"send": `Usage: ase send <work> [message]
+
+<work> is one of:
+  a branch, or a ticket key in its name    issue-12
+  a pull request                           acme/storefront#12, or its address
+  an agent-plan document                   its file, or a word of its file name
+  a session id from ase who                6a81c76c
+  a program's mailbox                      @opr, or @opr@<device>
+
+If several sessions match, one on the branch comes first. If none does, the message waits up to 7 days for one.
+A message that is not on the command line is read from standard input.
+
+  --from @<name>   before <work>: send as a program, which reads the answers with ase inbox @<name>
+`,
+	"reply": `Usage: ase reply <id> [message]
+
+Answers the message with that id, which is printed with each message a session receives.
+A message that is not on the command line is read from standard input.
+`,
+	"device": `Usage: ase device [command]
+
+Without a command, lists the paired devices.
+
+  invite                print a code that pairs one other device, within 10 minutes
+  join <code>           pair with the device that printed the code
+  remove <name>         unpair a device
+  relay <url|off>       set the relay that connects devices on different networks
+
+For cloud sessions, which run on a new machine each time:
+  invite --reusable     print a code that pairs any number of devices until it is revoked
+  revoke                end that code, and unpair the devices that joined with it
+`,
+	"list": `Usage: ase list
+
+Prints the sessions as JSON. ase who is the readable form.
+`,
+	"inbox": `Usage: ase inbox @<name>
+
+Prints a mailbox's messages of the last 7 days as JSON. While a program reads a mailbox at least once a minute, new
+sessions are told that they can write to it.
+`,
+	"hook": `Usage: ase hook <claude|codex> [--wait]
+
+Handles an agent's hook. The plugin runs this.
+`,
+	"node": `Usage: ase node
+
+Serves this device's sessions. It starts by itself.
+`,
+}
+
+func isHelp(argument string) bool { return argument == "--help" || argument == "-h" }
+
+func asksForHelp(arguments []string) bool {
+	return len(arguments) > 0 && len(arguments) <= 2 && isHelp(arguments[len(arguments)-1])
+}
+
+func helpFor(command string) (string, error) {
+	if text, found := details[command]; found {
+		return text, nil
+	}
+	return "", unknownCommand(command)
+}
+
+func unknownCommand(command string) error {
+	return fmt.Errorf("there is no command %q; run ase help", command)
+}
+
+func misused(command, problem string) error {
+	usage, _, _ := strings.Cut(details[command], "\n")
+	return fmt.Errorf("%s\n%s\nase help %s explains it", problem, usage, command)
+}
+
+func withoutArguments(command string, arguments []string) error {
+	if len(arguments) > 0 {
+		return misused(command, fmt.Sprintf("%s does not take %q", command, strings.Join(arguments, " ")))
+	}
+	return nil
+}
+
+func optionsOf(command string, arguments []string, known ...string) (map[string]bool, error) {
+	given := map[string]bool{}
+	for _, argument := range arguments {
+		if !slices.Contains(known, argument) {
+			return nil, misused(command, fmt.Sprintf("%s does not take %q", command, argument))
+		}
+		given[argument] = true
+	}
+	return given, nil
+}

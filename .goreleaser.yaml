@@ -56,6 +56,9 @@ homebrew_casks:
       name: homebrew-tap
       branch: main
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    caveats: |
+      To set up Claude Code and Codex, run:
+        ase setup
     # The binary is not signed or notarized, so macOS would refuse to run a quarantined
     # download. Homebrew has already verified the archive's checksum by this point.
     hooks:
