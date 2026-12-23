@@ -9,7 +9,10 @@ permissions:
   contents: write
 
 jobs:
+  link:
+    uses: ./.github/workflows/link.yml
   release:
+    needs: link
     runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
@@ -21,6 +24,10 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Get the connectors
+        uses: actions/download-artifact@v4
+        with:
+          path: link-programs
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:

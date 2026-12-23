@@ -27,3 +27,32 @@ jobs:
           test -z "$(gofmt -l .)"
       - name: Test
         run: make test
+  link:
+    uses: ./.github/workflows/link.yml
+  connect:
+    needs: link
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Check the connector's formatting, lints, and tests
+        working-directory: link
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --check
+          cargo clippy --locked -- -D warnings
+          cargo test --locked
+      - name: Get the connector
+        uses: actions/download-artifact@v4
+        with:
+          name: linux_amd64
+          path: link-programs
+      - name: Connect two devices through it
+        run: |
+          chmod +x link-programs/agent-session-link
+          PATH="$PWD/link-programs:$PATH" go test -run TestTwoDevicesConnectThroughTheRealConnector -v ./internal/node | tee result
+          grep -q -- "--- PASS" result

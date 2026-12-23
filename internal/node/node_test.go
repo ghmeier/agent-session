@@ -3,8 +3,10 @@ package node
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,7 +18,7 @@ import (
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
 
-func connect(t *testing.T, handler http.Handler, reachable *atomic.Bool) *client.Client {
+func connect(t *testing.T, handler http.Handler) *client.Client {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -26,16 +28,13 @@ func connect(t *testing.T, handler http.Handler, reachable *atomic.Bool) *client
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
 	return client.New(func(ctx context.Context) (net.Conn, error) {
-		if reachable != nil && !reachable.Load() {
-			return nil, errors.New("asleep")
-		}
 		return net.Dial("tcp", listener.Addr().String())
 	})
 }
 
-func newNode(t *testing.T, device string, peers map[string]*client.Client) *Node {
+func newNode(t *testing.T, device string) *Node {
 	t.Helper()
-	node, err := New(device, t.TempDir(), peers)
+	node, err := New(device, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,83 +67,411 @@ func receive(t *testing.T, node *client.Client, session string) []protocol.Messa
 	return messages
 }
 
-func pair(t *testing.T, reachable *atomic.Bool) (laptop, desktop *client.Client, laptopNode *Node) {
+type fabric struct {
+	mutex       sync.Mutex
+	nodes       map[string]*Node
+	reachable   atomic.Bool
+	onDial      func()
+	loseAnswers atomic.Bool
+}
+
+type fabricNetwork struct {
+	*testing.T
+	fabric *fabric
+	id     string
+	stops  *atomic.Int64
+}
+
+func (network fabricNetwork) Start(string) (string, error) { return network.id, nil }
+func (network fabricNetwork) Stop()                        { network.stops.Add(1) }
+
+type answerless struct{ http.ResponseWriter }
+
+func (answerless) Write([]byte) (int, error) { return 0, errors.New("the connection was lost") }
+func (answerless) WriteHeader(int)           {}
+
+func (network fabricNetwork) Dial(_ context.Context, device, _ string) (net.Conn, error) {
+	if network.fabric.onDial != nil {
+		network.fabric.onDial()
+	}
+	network.fabric.mutex.Lock()
+	defer network.fabric.mutex.Unlock()
+	target := network.fabric.nodes[device]
+	if target == nil || !network.fabric.reachable.Load() {
+		return nil, errors.New("asleep")
+	}
+	here, there := net.Pipe()
+	listener := &deviceListener{connections: make(chan net.Conn, 1), closed: make(chan struct{})}
+	listener.connections <- there
+	server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if network.fabric.loseAnswers.Load() {
+			target.PeerHandler(network.id).ServeHTTP(answerless{writer}, request)
+			panic(http.ErrAbortHandler)
+		}
+		target.PeerHandler(network.id).ServeHTTP(writer, request)
+	})}
+	go server.Serve(singleListener{listener})
+	network.Cleanup(func() { close(listener.closed) })
+	return here, nil
+}
+
+type singleListener struct{ *deviceListener }
+
+func (singleListener) Close() error   { return nil }
+func (singleListener) Addr() net.Addr { return &net.UnixAddr{} }
+
+func newFabric() *fabric {
+	fabric := &fabric{nodes: map[string]*Node{}}
+	fabric.reachable.Store(true)
+	return fabric
+}
+
+func (fabric *fabric) add(t *testing.T, name string) (*Node, *client.Client) {
 	t.Helper()
-	laptopNode, desktopNode := newNode(t, "laptop", nil), newNode(t, "desktop", nil)
-	laptopNode.peers = map[string]*client.Client{"desktop": connect(t, desktopNode.PeerHandler("laptop"), reachable)}
-	desktopNode.peers = map[string]*client.Client{"laptop": connect(t, laptopNode.PeerHandler("desktop"), reachable)}
-	return connect(t, laptopNode.LocalHandler(), nil), connect(t, desktopNode.LocalHandler(), nil), laptopNode
+	node := newNode(t, name)
+	id := "id" + name
+	node.network = fabricNetwork{T: t, fabric: fabric, id: id, stops: &atomic.Int64{}}
+	fabric.nodes[id] = node
+	return node, connect(t, node.LocalHandler())
+}
+
+func joinDevices(t *testing.T, inviter, joiner *client.Client) (code string) {
+	t.Helper()
+	invitation, err := inviter.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := joiner.Join(t.Context(), invitation.Code); err != nil {
+		t.Fatal(err)
+	}
+	return invitation.Code
+}
+
+func maintain(t *testing.T, nodes ...*Node) {
+	t.Helper()
+	for _, node := range nodes {
+		if _, err := node.maintain(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestAMessageAndItsAnswerTravelTheSameWayOnOneDeviceAndAcrossTwo(t *testing.T) {
-	alone := connect(t, newNode(t, "laptop", nil).LocalHandler(), nil)
-	reachable := &atomic.Bool{}
-	reachable.Store(true)
-	laptop, desktop, _ := pair(t, reachable)
-	tests := []struct {
-		name           string
-		here, there    *client.Client
-		senderDevice   string
-		answererDevice string
-	}{
-		{"one device", alone, alone, "", ""},
-		{"two devices", laptop, desktop, "laptop", "desktop"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			register(t, test.here, "asker", "issue-34-forms")
-			register(t, test.there, "worker", "issue-12-api")
+	for _, devices := range []int{1, 2} {
+		for _, from := range []protocol.Sender{{Session: "asker"}, {Mailbox: "@opr"}} {
+			t.Run(fmt.Sprintf("%d from %+v", devices, from), func(t *testing.T) {
+				fabric := newFabric()
+				hereNode, here := fabric.add(t, "laptop")
+				there, senderDevice, answererDevice := here, "", ""
+				if devices == 2 {
+					_, there = fabric.add(t, "desktop")
+					joinDevices(t, here, there)
+					senderDevice, answererDevice = "laptop", "desktop"
+				}
+				register(t, here, "asker", "issue-34-forms")
+				register(t, there, "worker", "issue-12-api")
+				maintain(t, hereNode)
 
-			result := send(t, test.here, protocol.Message{Target: "issue-12", From: protocol.Sender{Session: "asker"}, Text: "Which time zone?"})
-			question := receive(t, test.there, "worker")
+				result := send(t, here, protocol.Message{Target: "issue-12", From: from, Text: "Which time zone?"})
+				question := receive(t, there, "worker")
 
-			if result.Recipient == nil || result.Recipient.ID != "worker" || len(question) != 1 || question[0].From.Device != test.senderDevice {
-				t.Fatalf("result %+v, question %+v", result, question)
-			}
+				if result.Recipient == nil || result.Recipient.ID != "worker" || len(question) != 1 || question[0].From.Device != senderDevice {
+					t.Fatalf("result %+v, question %+v", result, question)
+				}
 
-			err := test.there.Reply(t.Context(), protocol.ReplyRequest{Message: question[0].ID, From: protocol.Sender{Session: "worker"}, Text: "UTC."})
-			answer := receive(t, test.here, "asker")
+				err := there.Reply(t.Context(), protocol.ReplyRequest{Message: question[0].ID, From: protocol.Sender{Session: "worker"}, Text: "UTC."})
+				var answer []protocol.Message
+				if from.Mailbox == "" {
+					answer = receive(t, here, from.Session)
+				} else if answer, err = here.Inbox(t.Context(), from.Mailbox); err != nil {
+					t.Fatal(err)
+				}
 
-			if err != nil || len(answer) != 1 || answer[0].InReplyTo != question[0].ID || answer[0].From.Device != test.answererDevice {
-				t.Fatalf("answer %+v, %v", answer, err)
-			}
-		})
+				if err != nil || len(answer) != 1 || answer[0].InReplyTo != question[0].ID || answer[0].From.Device != answererDevice {
+					t.Fatalf("answer %+v, %v", answer, err)
+				}
+			})
+		}
 	}
 }
 
 func TestAMessageForADeviceThatIsAsleepArrivesOnceWhenItWakes(t *testing.T) {
-	reachable := &atomic.Bool{}
-	laptop, desktop, laptopNode := pair(t, reachable)
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
 	register(t, desktop, "worker", "issue-12-api")
+	fabric.reachable.Store(false)
 	send(t, laptop, protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
+	maintain(t, laptopNode)
 
-	reachable.Store(true)
-	for range 2 {
-		if _, err := laptopNode.maintain(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	fabric.reachable.Store(true)
+	maintain(t, laptopNode, laptopNode)
 
 	if messages := receive(t, desktop, "worker"); len(messages) != 1 {
 		t.Fatalf("messages = %+v", messages)
 	}
 }
 
-func TestAPeerCannotReceiveOrRegister(t *testing.T) {
-	node := newNode(t, "laptop", nil)
-	register(t, connect(t, node.LocalHandler(), nil), "worker", "issue-12-api")
-	peer := connect(t, node.PeerHandler("desktop"), nil)
+func TestAMessageFromOneDeviceIsNotPassedOnToAThird(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	_, server := fabric.add(t, "server")
+	joinDevices(t, laptop, desktop)
+	joinDevices(t, laptop, server)
+	register(t, server, "worker", "issue-12-api")
+	maintain(t, laptopNode)
+	fromDesktop := connect(t, laptopNode.PeerHandler("iddesktop"))
 
-	_, receiveError := peer.Receive(t.Context(), "worker", false)
-	registerError := peer.Register(t.Context(), protocol.Session{ID: "other"})
+	if _, err := fromDesktop.Send(t.Context(), protocol.Message{ID: "a1", Target: "worker", Text: "Hello."}); err != nil {
+		t.Fatal(err)
+	}
+	maintain(t, laptopNode)
 
-	if receiveError == nil || registerError == nil {
-		t.Fatalf("receive: %v, register: %v", receiveError, registerError)
+	if messages := receive(t, server, "worker"); len(messages) != 0 {
+		t.Fatalf("messages = %+v", messages)
+	}
+}
+
+func TestAMessageWhoseAnswerIsLostIsNotAlsoGivenToASessionHere(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	register(t, desktop, "there", "issue-12-api")
+	maintain(t, laptopNode)
+	fabric.loseAnswers.Store(true)
+	send(t, laptop, protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
+	register(t, laptop, "here", "issue-12-forms")
+
+	here, there := receive(t, laptop, "here"), receive(t, desktop, "there")
+
+	if len(here) != 0 || len(there) != 1 {
+		t.Fatalf("here %+v, there %+v", here, there)
+	}
+}
+
+func TestRemovingADeviceDropsWhatWaitsForItAndBlocksAnswersToIt(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	register(t, laptop, "worker", "issue-12-api")
+	maintain(t, desktopNode)
+	send(t, desktop, protocol.Message{Target: "issue-12", From: protocol.Sender{Mailbox: "@opr"}, Text: "Which time zone?"})
+	question := receive(t, laptop, "worker")[0]
+	answer := protocol.ReplyRequest{Message: question.ID, From: protocol.Sender{Session: "worker"}, Text: "UTC."}
+	fabric.reachable.Store(false)
+	if err := laptop.Reply(t.Context(), answer); err != nil {
+		t.Fatal(err)
+	}
+	if !laptopNode.waitsForDevice() {
+		t.Fatal("the answer does not wait for the device")
+	}
+	fabric.reachable.Store(true)
+
+	if err := laptop.RemoveDevice(t.Context(), "desktop"); err != nil {
+		t.Fatal(err)
+	}
+
+	if laptopNode.waitsForDevice() {
+		t.Error("the answer still waits for a device that was removed")
+	}
+	if err := laptop.Reply(t.Context(), answer); err == nil {
+		t.Error("a device that was removed can be answered")
+	}
+}
+
+func TestPairingCanBeRepeatedByTheSameDeviceWhenTheAnswerWasLost(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	invitation, err := laptop.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fabric.loseAnswers.Store(true)
+	if _, err := desktop.Join(t.Context(), invitation.Code); err == nil {
+		t.Fatal("the lost answer was not reported")
+	}
+	fabric.loseAnswers.Store(false)
+
+	if _, err := desktop.Join(t.Context(), invitation.Code); err != nil {
+		t.Fatal(err)
+	}
+
+	if here, there := len(laptopNode.devices()), len(desktopNode.devices()); here != 1 || there != 1 {
+		t.Fatalf("laptop has %d devices and desktop %d", here, there)
+	}
+	if err := laptop.RemoveDevice(t.Context(), "desktop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := desktop.Join(t.Context(), invitation.Code); err == nil {
+		t.Fatal("a removed device came back with its old invitation")
+	}
+}
+
+func TestAnInvitationWorksOnceAndNotAfterItExpires(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	_, stranger := fabric.add(t, "stranger")
+	used := joinDevices(t, laptop, desktop)
+	expired, err := laptop.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	laptopNode.now = func() time.Time { return time.Now().Add(invitationLifetime + time.Second) }
+
+	for name, code := range map[string]string{"used": used, "expired": expired.Code, "guessed": "idlaptop.GUESS"} {
+		if _, err := stranger.Join(t.Context(), code); err == nil {
+			t.Errorf("a stranger joined with a code that was %s", name)
+		}
+	}
+
+	if devices := laptopNode.devices(); len(devices) != 1 || devices[0].Name != "desktop" {
+		t.Fatalf("devices = %+v", devices)
+	}
+}
+
+func TestOnlyAPairedDeviceMaySeeSessionsOrSendAndNoDeviceMayDoMore(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	register(t, laptop, "worker", "issue-12-api")
+	calls := map[string]func(peer *client.Client) error{
+		"greet": func(peer *client.Client) error {
+			_, err := peer.Greet(t.Context(), protocol.Greeting{})
+			return err
+		},
+		"send": func(peer *client.Client) error {
+			_, err := peer.Send(t.Context(), protocol.Message{ID: "a1", Target: "worker", Text: "Hello."})
+			return err
+		},
+		"receive": func(peer *client.Client) error {
+			_, err := peer.Receive(t.Context(), "worker", false)
+			return err
+		},
+		"register": func(peer *client.Client) error {
+			return peer.Register(t.Context(), protocol.Session{ID: "other"})
+		},
+		"inbox": func(peer *client.Client) error {
+			_, err := peer.Inbox(t.Context(), "@opr")
+			return err
+		},
+		"invite": func(peer *client.Client) error {
+			_, err := peer.Invite(t.Context())
+			return err
+		},
+	}
+	paired := connect(t, laptopNode.PeerHandler("iddesktop"))
+	stranger := connect(t, laptopNode.PeerHandler("idstranger"))
+
+	for name, call := range calls {
+		if err := call(stranger); err == nil {
+			t.Errorf("a stranger may %s", name)
+		}
+		if err := call(paired); (err == nil) != (name == "greet" || name == "send") {
+			t.Errorf("a paired device: %s gives %v", name, err)
+		}
+	}
+
+	if err := laptop.RemoveDevice(t.Context(), "desktop"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"greet", "send"} {
+		if err := calls[name](paired); err == nil {
+			t.Errorf("a removed device may %s", name)
+		}
+	}
+}
+
+func TestADeviceLearnsWhichSessionsAnotherHasButNotWhereTheyRun(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	session := protocol.Session{ID: "worker", Branch: "issue-12", Directory: "/home/alice/storefront", ProcessID: 7, ProcessName: "claude"}
+	if err := desktop.Register(t.Context(), session); err != nil {
+		t.Fatal(err)
+	}
+
+	maintain(t, laptopNode)
+
+	sessions, err := laptop.Sessions(t.Context())
+	if err != nil || len(sessions) != 1 || sessions[0].Branch != session.Branch || sessions[0].Device != "desktop" || sessions[0].Directory != "" || sessions[0].ProcessID != 0 {
+		t.Fatalf("sessions = %+v, %v", sessions, err)
+	}
+}
+
+func TestJoiningADeviceThatCannotBeReachedSaysWhatBothNeed(t *testing.T) {
+	fabric := newFabric()
+	_, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	invitation, err := laptop.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fabric.reachable.Store(false)
+
+	_, err = desktop.Join(t.Context(), invitation.Code)
+
+	if err == nil || !strings.Contains(err.Error(), "same network") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestUpkeepLeavesTheConnectorRunningWhileADeviceJoins(t *testing.T) {
+	fabric := newFabric()
+	_, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	stops := desktopNode.network.(fabricNetwork).stops
+	fabric.onDial = func() {
+		if err := desktopNode.keepConnected(); err != nil {
+			t.Error(err)
+		}
+	}
+
+	joinDevices(t, laptop, desktop)
+
+	if stops.Load() != 0 {
+		t.Fatalf("the connector was stopped %d times", stops.Load())
+	}
+}
+
+func TestDevicesThatShareANameStayApart(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	node, other := fabric.add(t, "other")
+	node.device = "laptop"
+
+	joinDevices(t, laptop, other)
+
+	if name := laptopNode.devices()[0].Name; name != "laptop-2" {
+		t.Fatalf("name = %q", name)
+	}
+}
+
+func TestJoiningTakesOverTheRelay(t *testing.T) {
+	const relay = "https://relay.example.com"
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	if err := laptop.SetRelay(t.Context(), relay); err != nil {
+		t.Fatal(err)
+	}
+
+	joinDevices(t, laptop, desktop)
+
+	if desktopNode.relay() != relay || desktopNode.devices()[0].Relay != relay || laptopNode.devices()[0].Relay != relay {
+		t.Fatalf("desktop %q %+v, laptop %+v", desktopNode.relay(), desktopNode.devices(), laptopNode.devices())
 	}
 }
 
 func TestAMessageForWorkGoesToTheFirstSessionThatStartsOnIt(t *testing.T) {
-	node := connect(t, newNode(t, "laptop", nil).LocalHandler(), nil)
+	node := connect(t, newNode(t, "laptop").LocalHandler())
 	result := send(t, node, protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
 
 	register(t, node, "bystander", "issue-34")
@@ -156,7 +483,7 @@ func TestAMessageForWorkGoesToTheFirstSessionThatStartsOnIt(t *testing.T) {
 }
 
 func TestReceiveDeliversOnceToHooksThatRunTogether(t *testing.T) {
-	node := connect(t, newNode(t, "laptop", nil).LocalHandler(), nil)
+	node := connect(t, newNode(t, "laptop").LocalHandler())
 	register(t, node, "worker", "issue-12")
 	send(t, node, protocol.Message{Target: "worker", Text: "Dates are in UTC."})
 	var delivered atomic.Int32
@@ -188,8 +515,8 @@ func TestAWaitEndsQuietlyWhenItIsNoLongerNeeded(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			served := newNode(t, "laptop", nil)
-			node := connect(t, served.LocalHandler(), nil)
+			served := newNode(t, "laptop")
+			node := connect(t, served.LocalHandler())
 			register(t, node, "worker", "issue-12")
 			ended := make(chan error, 1)
 			go func() {
@@ -227,8 +554,8 @@ func waitUntilIdle(t *testing.T, node *Node) {
 }
 
 func TestAMessageStaysWhenTheWaitingHookIsGone(t *testing.T) {
-	served := newNode(t, "laptop", nil)
-	node := connect(t, served.LocalHandler(), nil)
+	served := newNode(t, "laptop")
+	node := connect(t, served.LocalHandler())
 	register(t, node, "worker", "issue-12")
 	waiting, stop := context.WithCancel(t.Context())
 	ended := make(chan struct{})
@@ -248,7 +575,7 @@ func TestAMessageStaysWhenTheWaitingHookIsGone(t *testing.T) {
 }
 
 func TestMaintainForgetsEndedProcessesAndOldMessages(t *testing.T) {
-	node := newNode(t, "laptop", nil)
+	node := newNode(t, "laptop")
 	for _, session := range []protocol.Session{
 		{ID: "running", ProcessID: 7, ProcessName: "claude"},
 		{ID: "ended", ProcessID: 8, ProcessName: "claude"},
@@ -258,7 +585,7 @@ func TestMaintainForgetsEndedProcessesAndOldMessages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := node.accept(protocol.Message{ID: "old", Target: "running", SentAt: time.Now().Add(-messageLifetime - time.Minute)}); err != nil {
+	if err := node.accept(protocol.Message{ID: "old1", Target: "running", SentAt: time.Now().Add(-messageLifetime - time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -272,13 +599,13 @@ func TestMaintainForgetsEndedProcessesAndOldMessages(t *testing.T) {
 
 func TestANodeKeepsMessagesAcrossARestart(t *testing.T) {
 	directory := t.TempDir()
-	before, err := New("laptop", directory, nil)
+	before, err := New("laptop", directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	send(t, connect(t, before.LocalHandler(), nil), protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
+	send(t, connect(t, before.LocalHandler()), protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
 
-	after, err := New("laptop", directory, nil)
+	after, err := New("laptop", directory)
 
 	if err != nil || len(after.state.Pending) != 1 {
 		t.Fatalf("%v", err)
@@ -286,7 +613,7 @@ func TestANodeKeepsMessagesAcrossARestart(t *testing.T) {
 }
 
 func TestAnAnswerToSomeoneOutsideASessionBecomesTheSessionsLastReply(t *testing.T) {
-	node := connect(t, newNode(t, "laptop", nil).LocalHandler(), nil)
+	node := connect(t, newNode(t, "laptop").LocalHandler())
 	register(t, node, "worker", "issue-12")
 	send(t, node, protocol.Message{Target: "worker", Text: "Which time zone?"})
 	question := receive(t, node, "worker")[0]
@@ -301,7 +628,7 @@ func TestAnAnswerToSomeoneOutsideASessionBecomesTheSessionsLastReply(t *testing.
 
 func TestAMailboxKeepsTheAnswersToItsMessages(t *testing.T) {
 	const mailbox = "@opr"
-	node := connect(t, newNode(t, "laptop", nil).LocalHandler(), nil)
+	node := connect(t, newNode(t, "laptop").LocalHandler())
 	register(t, node, "worker", "add-@opr-support")
 	send(t, node, protocol.Message{Target: "worker", From: protocol.Sender{Mailbox: mailbox}, Text: "Which time zone?"})
 	question := receive(t, node, "worker")[0]
@@ -316,5 +643,42 @@ func TestAMailboxKeepsTheAnswersToItsMessages(t *testing.T) {
 	}
 	if taken := receive(t, node, "worker"); len(taken) != 0 {
 		t.Fatalf("the session took %+v", taken)
+	}
+}
+
+func TestTwoDevicesConnectThroughTheRealConnector(t *testing.T) {
+	if _, err := findLinkProgram(); err != nil {
+		t.Skip(err)
+	}
+	start := func(name string) (*Node, *client.Client) {
+		directory, err := os.MkdirTemp("", "node")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(directory) })
+		node, err := New(name, directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		peers, err := node.servePeers(directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			peers.Close()
+			node.network.Stop()
+		})
+		return node, connect(t, node.LocalHandler())
+	}
+	laptopNode, laptop := start("laptop")
+	_, desktop := start("desktop")
+	joinDevices(t, laptop, desktop)
+	register(t, desktop, "worker", "issue-12-api")
+	maintain(t, laptopNode)
+
+	send(t, laptop, protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
+
+	if messages := receive(t, desktop, "worker"); len(messages) != 1 || messages[0].From.Device != "laptop" {
+		t.Fatalf("messages = %+v", messages)
 	}
 }

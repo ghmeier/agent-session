@@ -59,6 +59,39 @@ func (client *Client) Reply(ctx context.Context, reply protocol.ReplyRequest) er
 	return client.call(ctx, "reply", reply, nil)
 }
 
+func (client *Client) Greet(ctx context.Context, greeting protocol.Greeting) (protocol.DeviceStatus, error) {
+	var status protocol.DeviceStatus
+	return status, client.call(ctx, "greet", greeting, &status)
+}
+
+func (client *Client) Pair(ctx context.Context, request protocol.PairRequest) (protocol.PairAnswer, error) {
+	var answer protocol.PairAnswer
+	return answer, client.call(ctx, "pair", request, &answer)
+}
+
+func (client *Client) Devices(ctx context.Context) (protocol.DeviceList, error) {
+	var list protocol.DeviceList
+	return list, client.call(ctx, "devices", struct{}{}, &list)
+}
+
+func (client *Client) Invite(ctx context.Context) (protocol.Invitation, error) {
+	var invitation protocol.Invitation
+	return invitation, client.call(ctx, "invite", struct{}{}, &invitation)
+}
+
+func (client *Client) Join(ctx context.Context, code string) (protocol.Device, error) {
+	var device protocol.Device
+	return device, client.call(ctx, "join", protocol.Invitation{Code: code}, &device)
+}
+
+func (client *Client) RemoveDevice(ctx context.Context, name string) error {
+	return client.call(ctx, "remove", protocol.Device{Name: name}, nil)
+}
+
+func (client *Client) SetRelay(ctx context.Context, relay string) error {
+	return client.call(ctx, "relay", protocol.Greeting{Relay: relay}, nil)
+}
+
 type ConnectionError struct{ Err error }
 
 func (failure ConnectionError) Error() string {

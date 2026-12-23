@@ -25,6 +25,13 @@ builds:
 archives:
   - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - src: link-programs/{{ .Os }}_{{ .Arch }}/agent-session-link
+        strip_parent: true
+        info:
+          mode: 0755
 
 checksum:
   name_template: checksums.txt
@@ -40,6 +47,7 @@ homebrew_casks:
   - name: agent-session
     binaries:
       - agent-session
+      - agent-session-link
     homepage: https://github.com/ghmeier/agent-session
     description: Lets coding agent sessions find and message each other
     repository:
@@ -53,5 +61,5 @@ homebrew_casks:
       post:
         install_steps: |
           on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/agent-session"]
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/agent-session", "{{ .StagedPath }}/agent-session-link"]
           end
