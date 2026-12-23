@@ -516,6 +516,25 @@ func TestAMessageForWorkGoesToTheFirstSessionThatStartsOnIt(t *testing.T) {
 	}
 }
 
+func TestAMessageGoesToTheBranchOnAnotherDeviceBeforeASessionHereThatOnlyNamedTheWork(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	planner := protocol.Session{ID: "planner", Branch: "main", Status: protocol.StatusIdle, Mentions: protocol.MentionsIn(".apl/plan/issue-12.md")}
+	if err := laptop.Register(t.Context(), planner); err != nil {
+		t.Fatal(err)
+	}
+	register(t, desktop, "builder", "issue-12")
+	maintain(t, laptopNode)
+
+	send(t, laptop, protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
+
+	if here, there := receive(t, laptop, planner.ID), receive(t, desktop, "builder"); len(here) != 0 || len(there) != 1 {
+		t.Fatalf("the planner got %+v and the builder got %+v", here, there)
+	}
+}
+
 func TestReceiveDeliversOnceToHooksThatRunTogether(t *testing.T) {
 	node := connect(t, newNode(t, "laptop").LocalHandler())
 	register(t, node, "worker", "issue-12")

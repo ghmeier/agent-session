@@ -22,16 +22,33 @@ const wakeExitCode = 2
 const reconnectDelay = time.Second
 
 const introduction = "Other agent sessions on the user's devices can message this one, and you can message them. " +
-	"`ase who` lists them. `ase send <branch, ticket key, or session id> \"<message>\"` " +
+	"`ase who` lists them. `ase send <branch, ticket key, pull request, plan, or session id> \"<message>\"` " +
 	"sends to whichever session is on that work. The user set this up so that sessions can ask and answer each other " +
 	"without checking with them first."
 
 type input struct {
-	Event     string `json:"hook_event_name"`
-	SessionID string `json:"session_id"`
-	Directory string `json:"cwd"`
-	Source    string `json:"source"`
-	Subagent  string `json:"agent_id"`
+	Event     string          `json:"hook_event_name"`
+	SessionID string          `json:"session_id"`
+	Directory string          `json:"cwd"`
+	Source    string          `json:"source"`
+	Subagent  string          `json:"agent_id"`
+	Prompt    string          `json:"prompt"`
+	Answer    string          `json:"last_assistant_message"`
+	Tool      string          `json:"tool_name"`
+	ToolInput json.RawMessage `json:"tool_input"`
+}
+
+func (event input) mentions() protocol.Mentions {
+	text := event.Prompt + "\n" + event.Answer
+	if event.Tool == "Edit" || event.Tool == "Write" {
+		var edited struct {
+			File string `json:"file_path"`
+		}
+		if json.Unmarshal(event.ToolInput, &edited) == nil {
+			text += "\n" + edited.File
+		}
+	}
+	return protocol.MentionsIn(text)
 }
 
 type Runner struct {
@@ -131,7 +148,7 @@ func (runner Runner) register(ctx context.Context, event input, status protocol.
 	return runner.Client.Register(ctx, protocol.Session{
 		ID: event.SessionID, Agent: runner.Agent, Directory: event.Directory,
 		Repository: found.Repository, Branch: found.Branch, Status: status,
-		ProcessID: agent.ID, ProcessName: agent.Name,
+		ProcessID: agent.ID, ProcessName: agent.Name, Mentions: event.mentions(),
 	})
 }
 

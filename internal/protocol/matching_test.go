@@ -11,6 +11,10 @@ func TestRecipientPrefersTheIDThenTheSendersRepositoryThenTheLatest(t *testing.T
 		{ID: "sender", Branch: "issue-12", Repository: "acme/storefront", LastActive: noon.Add(time.Hour)},
 		{ID: "older", Branch: "issue-12-dates", Repository: "acme/storefront", LastActive: noon.Add(-time.Hour)},
 		{ID: "newer", Branch: "fix/ISSUE-12-forms", Repository: "acme/storefront", LastActive: noon},
+		{ID: "planner", Branch: "main", Repository: "acme/storefront", LastActive: noon.Add(2 * time.Hour), Mentions: Mentions{
+			PullRequests: []PullRequest{{Repository: "acme/storefront", Number: 7}},
+			Documents:    []Document{{File: "plan/2026-12-23-issue-12-dates.md"}, {File: "plan/2026-12-20-issue-30.md"}},
+		}},
 		{ID: "elsewhere", Branch: "issue-12", Repository: "acme/billing", LastActive: noon.Add(time.Minute)},
 	}
 	tests := []struct{ target, repository, recipient string }{
@@ -18,6 +22,13 @@ func TestRecipientPrefersTheIDThenTheSendersRepositoryThenTheLatest(t *testing.T
 		{"issue-12", "acme/storefront", "newer"},
 		{"issue-12", "acme/other", "elsewhere"},
 		{"issue-1", "acme/storefront", ""},
+		{"issue-30", "acme/storefront", "planner"},
+		{".apl/plan/2026-12-20-issue-30.md", "acme/storefront", "planner"},
+		{"plan/2026-12-20-issue-30", "acme/storefront", "planner"},
+		{"plan", "acme/storefront", ""},
+		{"acme/storefront#7", "acme/storefront", "planner"},
+		{"https://github.com/acme/storefront/pull/7", "acme/billing", "planner"},
+		{"acme/billing#7", "acme/billing", ""},
 	}
 	for _, test := range tests {
 		t.Run(test.target+" from "+test.repository, func(t *testing.T) {

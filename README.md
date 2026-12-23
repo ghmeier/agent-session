@@ -35,15 +35,20 @@ or answers; allow `Bash(ase:*)` in your settings to let it do so without asking.
 | Command | What it does |
 | --- | --- |
 | `ase who` | Lists the sessions, with their status and branch. |
-| `ase send <work> [message]` | Sends to the session on a branch, a ticket key in the branch's name, or a session id. |
+| `ase send <work> [message]` | Sends to the session on a branch, ticket key, pull request, or plan, or to a session id. |
 | `ase reply <message> [text]` | Answers a message. |
 | `ase send @<name> [message]` | Leaves a message in a program's mailbox. |
 | `ase inbox @<name>` | Prints a mailbox's messages of the last 7 days as JSON. |
 | `ase list` | Prints the sessions as JSON. |
 | `ase device` | Lists the paired devices. `device invite`, `join`, `remove`, and `relay` manage them. |
 
-A message that is not on the command line is read from standard input. When several sessions are on the same work, one in
-the sender's repository comes first, then the most recently active one.
+A message that is not on the command line is read from standard input. 
+
+`<work>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), or a plan kept by
+[agent-plan](https://github.com/ghmeier/agent-plan) (its file, or a word of its file name). A session is on a pull request
+or plan when you or it named the address or file in the conversation, or when Claude Code edited the plan. When several
+sessions are on the same work, one on the branch comes first, then one on this device, then one in the sender's
+repository, then the most recently active one.
 
 ## Several devices
 
@@ -76,7 +81,7 @@ Then set it on one device before you invite another. The other one gets it from 
 ase device relay https://<token>@relay.example.com
 ```
 
-A paired device can see each session's agent, repository, branch, status, and last reply, and can send messages. It cannot
+A paired device can see each session's agent, repository, branch, status, last reply, and the pull requests and plans it named, and can send messages. It cannot
 read messages meant for others, register sessions, or pair further devices. `ase device remove <name>` ends
 that at once; run it on both.
 

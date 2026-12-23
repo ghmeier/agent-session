@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -137,5 +138,23 @@ func TestRenderKeepsAMessageInsideItsBlock(t *testing.T) {
 
 	if strings.Count(rendered, "</message>") != 1 {
 		t.Fatalf("rendered = %s", rendered)
+	}
+}
+
+func TestASessionKeepsThePullRequestsAndPlansItsConversationNames(t *testing.T) {
+	fixture := newFixture(t)
+
+	fixture.run("claude", "UserPromptSubmit", `,"prompt":"Continue https://github.com/acme/storefront/pull/7"`)
+	fixture.run("claude", "PostToolUse", `,"tool_name":"Bash","tool_input":{"command":"cat .apl/plan/read.md"},"tool_response":"https://github.com/acme/storefront/pull/1"`)
+	fixture.run("claude", "PostToolUse", `,"tool_name":"Write","tool_input":{"file_path":"/work/.apl/plan/devices/dates.md","content":"see .apl/plan/other.md"}`)
+	fixture.run("claude", "Stop", `,"last_assistant_message":"Opened https://github.com/acme/storefront/pull/8."`)
+
+	sessions, err := fixture.client.Sessions(t.Context())
+	expected := protocol.Mentions{
+		PullRequests: []protocol.PullRequest{{Repository: "acme/storefront", Number: 8}, {Repository: "acme/storefront", Number: 7}},
+		Documents:    []protocol.Document{{File: "plan/devices/dates.md"}},
+	}
+	if err != nil || !reflect.DeepEqual(sessions[0].Mentions, expected) {
+		t.Fatalf("sessions = %+v, %v", sessions, err)
 	}
 }
