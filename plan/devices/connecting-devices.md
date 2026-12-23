@@ -16,7 +16,7 @@ Pair two devices once. Afterwards sessions on both find and message each other b
 
 ## Approach
 
-- The node keeps its protocol. `agent-session-link`, a small Rust program that uses iroh, only carries streams between a
+- The node keeps its protocol. `ase-link`, a small Rust program that uses iroh, only carries streams between a
   node's socket and another device's key. It has no knowledge of sessions or messages.
 - The node starts it once a device is paired or an invitation is open, and passes the key of the calling device with each
   connection. The node decides what that key may do: `pair` with an open invitation, and `greet` and `send` once paired.
