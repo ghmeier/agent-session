@@ -65,6 +65,11 @@ ase device join <code>     # on the other
 `ase who`, `send`, and `reply` then cover both. A paired device can see your sessions' agent, repository, branch,
 status, last reply, and the pull requests and plans they named, and can message them. To unpair, run `ase device remove <name>` on both.
 
+Devices that are paired with the same device also reach each other through it, while it is awake. They see and message
+each other's sessions as if they were paired, and `ase device` shows which device is in between. This goes one device
+far, and every device needs a version of `ase` that can do it. A device that you remove can still be reached by the
+others it is paired with, so remove it on each of them.
+
 Devices on the same network connect directly. On different networks, run an
 [iroh relay](https://github.com/n0-computer/iroh/tree/main/iroh-relay) that both can reach, with a token in its
 configuration:
@@ -93,6 +98,7 @@ ase device invite --reusable
 In the cloud environment's settings, put the code in the variable `ASE_JOIN` and allow the relay's host. Its setup
 script has to put `ase` and `ase-link` on the `PATH` and run `ase setup --yes`. Each new session then joins when it
 starts, and tries every minute while your computer is asleep. Your computer forgets it after 7 days without contact.
+Cloud sessions reach each other through your computer.
 
 Keep the code private. `ase device revoke` ends it and unpairs what joined with it.
 

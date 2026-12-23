@@ -80,7 +80,7 @@ func printSessions(output io.Writer, sessions []protocol.Session, current string
 		{"WORK", func(session protocol.Session) string { return latestWork(session.Mentions) }},
 	}
 	if slices.ContainsFunc(sessions, func(session protocol.Session) bool { return session.DeviceID != "" }) {
-		columns = append(columns, column{"DEVICE", func(session protocol.Session) string { return strings.TrimSuffix(session.Device, ".local") }})
+		columns = append(columns, column{"DEVICE", deviceOf})
 	}
 	columns = slices.DeleteFunc(columns, func(column column) bool {
 		return !slices.ContainsFunc(sessions, func(session protocol.Session) bool { return column.value(session) != "" })
@@ -102,6 +102,14 @@ func printSessions(output io.Writer, sessions []protocol.Session, current string
 		fmt.Fprintln(table, strings.Join(values, "\t"))
 	}
 	return table.Flush()
+}
+
+func deviceOf(session protocol.Session) string {
+	device := strings.TrimSuffix(session.Device, ".local")
+	if session.Through != "" {
+		device += " through " + strings.TrimSuffix(session.Through, ".local")
+	}
+	return device
 }
 
 func uniqueIDLength(sessions []protocol.Session) int {

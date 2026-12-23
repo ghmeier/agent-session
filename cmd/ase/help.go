@@ -52,7 +52,7 @@ A message that is not on the command line is read from standard input.
 `,
 	"device": `Usage: ase device [command]
 
-Without a command, lists the paired devices.
+Without a command, lists the paired devices, and those that are reached through one of them.
 
   invite                print a code that pairs one other device, within 10 minutes
   join <code>           pair with the device that printed the code
