@@ -15,7 +15,7 @@ up to 7 days.
 Install the program in one of these ways:
 
 ```bash
-brew install ghmeier/tap/agent-session                    # macOS and Linux
+brew install --cask ghmeier/tap/agent-session                    # macOS and Linux
 go install github.com/ghmeier/agent-session@latest        # with Go
 ```
 
@@ -51,16 +51,8 @@ empty it, so a program remembers the message ids it has handled.
 
 ## With operator
 
-[`opr`](https://github.com/ghmeier/operator) can use this as its source of sessions:
-
-```toml
-[agent_sessions]
-providers = ["external"]
-command = ["agent-session"]
-```
-
-It lists sessions, marks their pull requests, sends messages, and shows answers. Starting sessions in a window of your
-choosing, opening a chat, links to documents, and usage limits are not supported yet.
+[`opr`](https://github.com/ghmeier/operator) uses `agent-session` for its messages when it is on your `PATH`, with
+nothing to configure. It messages sessions from its boards and shows their answers.
 
 ## What each agent supports
 
