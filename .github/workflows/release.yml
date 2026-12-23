@@ -1,9 +1,7 @@
 name: release
 
-on:
-  push:
-    tags:
-      - "v*"
+# Releases are made with `make release`. To use this instead, run it on the tag.
+on: workflow_dispatch
 
 permissions:
   contents: write
