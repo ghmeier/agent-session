@@ -4,5 +4,6 @@
   "author": {
     "name": "Garret Meier"
   },
-  "homepage": "https://github.com/ghmeier/agent-session"
+  "homepage": "https://github.com/ghmeier/agent-session",
+  "license": "MIT"
 }

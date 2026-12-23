@@ -298,3 +298,23 @@ func TestAnAnswerToSomeoneOutsideASessionBecomesTheSessionsLastReply(t *testing.
 		t.Fatalf("%v, %v, %+v", err, listError, sessions)
 	}
 }
+
+func TestAMailboxKeepsTheAnswersToItsMessages(t *testing.T) {
+	const mailbox = "@opr"
+	node := connect(t, newNode(t, "laptop", nil).LocalHandler(), nil)
+	register(t, node, "worker", "add-@opr-support")
+	send(t, node, protocol.Message{Target: "worker", From: protocol.Sender{Mailbox: mailbox}, Text: "Which time zone?"})
+	question := receive(t, node, "worker")[0]
+
+	err := node.Reply(t.Context(), protocol.ReplyRequest{Message: question.ID, From: protocol.Sender{Session: "worker"}, Text: "UTC."})
+
+	for range 2 {
+		messages, inboxError := node.Inbox(t.Context(), mailbox)
+		if err != nil || inboxError != nil || len(messages) != 1 || messages[0].InReplyTo != question.ID || messages[0].From.Session != "worker" {
+			t.Fatalf("%v, %v, %+v", err, inboxError, messages)
+		}
+	}
+	if taken := receive(t, node, "worker"); len(taken) != 0 {
+		t.Fatalf("the session took %+v", taken)
+	}
+}

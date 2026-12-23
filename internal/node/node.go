@@ -1,6 +1,7 @@
 package node
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -284,6 +285,18 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 	return taken, nil, node.save()
 }
 
+func (node *Node) inbox(mailbox string) []protocol.Message {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	messages := []protocol.Message{}
+	for _, message := range node.state.Pending {
+		if message.Target == mailbox {
+			messages = append(messages, message)
+		}
+	}
+	return messages
+}
+
 func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error {
 	node.mutex.Lock()
 	index := slices.IndexFunc(node.state.Delivered, func(message protocol.Message) bool { return message.ID == reply.Message })
@@ -293,8 +306,8 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 	}
 	original := node.state.Delivered[index]
 	node.mutex.Unlock()
-	if original.From.Session != "" {
-		_, err := node.send(ctx, protocol.Message{Target: original.From.Session, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
+	if target := cmp.Or(original.From.Mailbox, original.From.Session); target != "" {
+		_, err := node.send(ctx, protocol.Message{Target: target, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
 		return err
 	}
 	return node.change(func(state *state) error {

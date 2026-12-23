@@ -45,6 +45,11 @@ func (client *Client) Receive(ctx context.Context, session string, wait bool) ([
 	return messages, client.call(ctx, "receive", protocol.ReceiveRequest{Session: session, Wait: wait}, &messages)
 }
 
+func (client *Client) Inbox(ctx context.Context, mailbox string) ([]protocol.Message, error) {
+	var messages []protocol.Message
+	return messages, client.call(ctx, "inbox", protocol.InboxRequest{Mailbox: mailbox}, &messages)
+}
+
 func (client *Client) Send(ctx context.Context, message protocol.Message) (protocol.SendResult, error) {
 	var result protocol.SendResult
 	return result, client.call(ctx, "send", message, &result)

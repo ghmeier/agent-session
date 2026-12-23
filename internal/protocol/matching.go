@@ -7,11 +7,18 @@ import (
 	"unicode/utf8"
 )
 
+func IsMailbox(target string) bool {
+	return strings.HasPrefix(target, "@") && len(target) > 1
+}
+
 func (session Session) IsOn(work string) bool {
 	return containsWholeWord(strings.ToLower(session.Branch), strings.ToLower(work))
 }
 
 func (message Message) Recipient(sessions []Session) (Session, bool) {
+	if IsMailbox(message.Target) {
+		return Session{}, false
+	}
 	var candidates []Session
 	for _, session := range sessions {
 		if session.ID == message.Target {
