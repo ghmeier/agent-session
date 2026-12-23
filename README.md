@@ -15,56 +15,45 @@ On macOS or Linux, with [Homebrew](https://brew.sh):
 
 ```bash
 brew install --cask ghmeier/tap/ase
+ase setup
 ```
 
-Or download the archive for your machine from the [releases](https://github.com/ghmeier/agent-session/releases) and put
-`ase` and `ase-link` on your `PATH`.
+`ase setup` installs the plugin in Claude Code and Codex, whichever you have, and asks whether each may run `ase` without
+your permission. Codex needs that, because its sandbox blocks `ase` otherwise. Then start a new session. Codex asks you to
+review the plugin's hooks first.
 
-Then add the plugin, and start a new session.
-
-Claude Code, where you can allow `Bash(ase:*)` in the settings to let agents send without asking you:
-
-```bash
-claude plugin marketplace add ghmeier/agent-session
-claude plugin install agent-session@agent-session
-```
-
-Codex, which asks you to review the plugin's hooks before it runs them:
-
-```bash
-codex plugin marketplace add ghmeier/agent-session
-codex plugin add agent-session@agent-session
-```
-
-Codex's sandbox blocks `ase` until you allow it in `~/.codex/rules/default.rules`:
-
-```python
-prefix_rule(pattern=["ase"], decision="allow")
-```
-
-An idle Claude Code session gets a message right away. An idle Codex session gets it with your next prompt.
+Without Homebrew, download the archive for your machine from the
+[releases](https://github.com/ghmeier/agent-session/releases) and put `ase` and `ase-link` on your `PATH` before you run
+`ase setup`. If something does not work, `ase setup --check` shows what is missing.
 
 ## Usage
 
 | Command | What it does |
 | --- | --- |
-| `ase who` | Lists the sessions, with their status and branch, and the mailboxes that programs are reading. |
-| `ase send <work> [message]` | Sends to the session on a branch, ticket key, pull request, or plan, or to a session id. |
-| `ase reply <message> [text]` | Answers a message. |
+| `ase who` | Lists the sessions and mailboxes that you can send to. |
+| `ase send <work> [message]` | Sends to the session on that work. |
+| `ase reply <id> [message]` | Answers a message. |
+| `ase device` | Lists your paired devices. |
+
+`<work>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), an
+[agent-plan](https://github.com/ghmeier/agent-plan) document (its file, or a word of its file name), or a session id from
+`ase who`. If several sessions match, one on the branch comes first. A message left off the command line is read from
+standard input. `ase help <command>` has the rest.
+
+An idle Claude Code session gets a message right away. An idle Codex session gets it with your next prompt.
+
+### Programs
+
+A program that looks after your work, such as [`opr`](https://github.com/ghmeier/operator), can have a mailbox:
+
+| Command | What it does |
+| --- | --- |
 | `ase list` | Prints the sessions as JSON. |
-| `ase send @<name> [message]` | Leaves a message in a program's mailbox. `@<name>@<device>` is one on a paired device. |
-| `ase inbox @<name>` | Prints a mailbox's messages of the last 7 days as JSON. |
-| `ase device` | Lists the paired devices. |
+| `ase send --from @<name> <work>` | Sends as the program, so that answers arrive in its mailbox. |
+| `ase inbox @<name>` | Prints the mailbox's messages of the last 7 days as JSON. |
+| `ase send @<name> [message]` | Writes to a mailbox. `@<name>@<device>` is one on a paired device. |
 
-`<work>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), or an
-[agent-plan](https://github.com/ghmeier/agent-plan) document (its file, or a word of its file name). If several
-sessions match, one on the branch comes first.
-
-A message left off the command line is read from standard input. A program sends with
-`ase send --from @<name> <work>` and reads the answers from its inbox. While a program reads a mailbox, new sessions on every paired device are told about
-it, so they can write to it when they need something.
-
-[`opr`](https://github.com/ghmeier/operator) uses `ase` automatically when it is on your `PATH`.
+While a program reads its mailbox, new sessions on every paired device are told that they can write to it.
 
 ## Several devices
 
@@ -101,12 +90,11 @@ relay on your computer and print a code that can be used again:
 ase device invite --reusable
 ```
 
-In the cloud environment's settings, put the code in the variable `ASE_JOIN` and allow the relay's host. Its setup script
-has to install `ase`, `ase-link`, and the plugin. Each new session then joins when it starts, and tries every minute
-while your computer is asleep. Your computer forgets it after 7 days without contact.
+In the cloud environment's settings, put the code in the variable `ASE_JOIN` and allow the relay's host. Its setup
+script has to put `ase` and `ase-link` on the `PATH` and run `ase setup --yes`. Each new session then joins when it
+starts, and tries every minute while your computer is asleep. Your computer forgets it after 7 days without contact.
 
-Every program in those sessions can read the variable. Anyone with the code can pair, which lets them see and message
-your sessions, so keep it like a password. `ase device revoke` ends the code and unpairs what joined with it.
+Keep the code private. `ase device revoke` ends it and unpairs what joined with it.
 
 ## Security
 

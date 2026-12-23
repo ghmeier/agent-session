@@ -1,0 +1,213 @@
+package setup
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type machine struct {
+	*testing.T
+	claude, codex, programs string
+}
+
+func newMachine(t *testing.T, programs ...string) machine {
+	t.Helper()
+	machine := machine{T: t, claude: t.TempDir(), codex: t.TempDir(), programs: t.TempDir()}
+	t.Setenv("CLAUDE_CONFIG_DIR", machine.claude)
+	t.Setenv("CODEX_HOME", machine.codex)
+	t.Setenv("PATH", machine.programs+":/bin:/usr/bin")
+	scripts := map[string]string{
+		"ase":      `echo v1.0.0`,
+		"ase-link": `true`,
+		"claude":   `echo "$@" >> "$CLAUDE_CONFIG_DIR/calls"; [ "$2" = install ] && echo '{"theme":"dark","enabledPlugins":{"agent-session@agent-session":true},"permissions":{"deny":["Read(.env)"],"allow":["Bash(a && b)"]}}' > "$CLAUDE_CONFIG_DIR/settings.json"; true`,
+		"codex":    `echo "$@" >> "$CODEX_HOME/calls"; [ "$2" = add ] && printf '[plugins."agent-session@agent-session"]\nenabled = true\n' > "$CODEX_HOME/config.toml"; true`,
+	}
+	for _, program := range append(programs, "ase", "ase-link") {
+		machine.write(filepath.Join(machine.programs, program), "#!/bin/sh\n"+scripts[program]+"\n")
+	}
+	return machine
+}
+
+func (machine machine) write(path, content string) {
+	machine.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		machine.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+		machine.Fatal(err)
+	}
+}
+
+func (machine machine) read(path string) string {
+	machine.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		machine.Fatal(err)
+	}
+	return string(content)
+}
+
+func (machine machine) run(setup Setup, answers string) (complete bool, output string) {
+	machine.Helper()
+	var written bytes.Buffer
+	setup.Input, setup.Output, setup.Version = strings.NewReader(answers), &written, "v1.0.0"
+	complete, err := setup.Run(machine.Context())
+	if err != nil {
+		machine.Fatal(err)
+	}
+	return complete, written.String()
+}
+
+func TestSetupInstallsThePluginAndPermissionInBothAgents(t *testing.T) {
+	machine := newMachine(t, "claude", "codex")
+
+	complete, output := machine.run(Setup{AgreeToAll: true}, "")
+
+	if !complete {
+		t.Fatalf("setup is not complete:\n%s", output)
+	}
+	if calls := machine.read(filepath.Join(machine.claude, "calls")); calls != "plugin marketplace add ghmeier/agent-session\nplugin install agent-session@agent-session\n" {
+		t.Errorf("claude ran with %q", calls)
+	}
+	if calls := machine.read(filepath.Join(machine.codex, "calls")); calls != "plugin marketplace add ghmeier/agent-session\nplugin add agent-session@agent-session\n" {
+		t.Errorf("codex ran with %q", calls)
+	}
+	if rules := machine.read(filepath.Join(machine.codex, "rules", "default.rules")); rules != codexRule+"\n" {
+		t.Errorf("the rules are %q", rules)
+	}
+}
+
+func TestSetupChangesNothingWhenRunAgain(t *testing.T) {
+	machine := newMachine(t, "claude", "codex")
+	machine.run(Setup{AgreeToAll: true}, "")
+	settings := machine.read(filepath.Join(machine.claude, "settings.json"))
+	calls := machine.read(filepath.Join(machine.claude, "calls"))
+	rules := machine.read(filepath.Join(machine.codex, "rules", "default.rules"))
+
+	complete, _ := machine.run(Setup{AgreeToAll: true}, "")
+
+	if !complete || machine.read(filepath.Join(machine.claude, "settings.json")) != settings ||
+		machine.read(filepath.Join(machine.claude, "calls")) != calls ||
+		machine.read(filepath.Join(machine.codex, "rules", "default.rules")) != rules {
+		t.Error("a second setup changed something")
+	}
+}
+
+func TestSetupKeepsTheOtherClaudeSettingsInOrder(t *testing.T) {
+	machine := newMachine(t, "claude")
+
+	machine.run(Setup{AgreeToAll: true}, "")
+
+	expected := `{
+  "theme": "dark",
+  "enabledPlugins": {
+    "agent-session@agent-session": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(.env)"
+    ],
+    "allow": [
+      "Bash(a && b)",
+      "Bash(ase:*)"
+    ]
+  }
+}
+`
+	if settings := machine.read(filepath.Join(machine.claude, "settings.json")); settings != expected {
+		t.Errorf("the settings are\n%s", settings)
+	}
+}
+
+func TestSetupKeepsTheOtherCodexRules(t *testing.T) {
+	machine := newMachine(t, "codex")
+	path := filepath.Join(machine.codex, "rules", "default.rules")
+	existing := `prefix_rule(pattern=["ase", "who"], decision="allow")`
+	machine.write(path, existing)
+
+	machine.run(Setup{AgreeToAll: true}, "")
+
+	if rules := machine.read(path); rules != existing+"\n"+codexRule+"\n" {
+		t.Errorf("the rules are %q", rules)
+	}
+}
+
+func TestSetupAddsOnlyThePermissionsThatTheUserAgreesTo(t *testing.T) {
+	for _, example := range []struct {
+		name          string
+		interactive   bool
+		answers       string
+		claude, codex bool
+		complete      bool
+	}{
+		{name: "only Codex", interactive: true, answers: "n\ny\n", codex: true, complete: true},
+		{name: "only Claude Code", interactive: true, answers: "y\nn\n", claude: true},
+		{name: "nobody can answer", answers: "y\ny\n"},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			machine := newMachine(t, "claude", "codex")
+
+			complete, _ := machine.run(Setup{Interactive: example.interactive}, example.answers)
+
+			claude := strings.Contains(machine.read(filepath.Join(machine.claude, "settings.json")), claudePermission)
+			codex := strings.Contains(machine.read(filepath.Join(machine.codex, "rules", "default.rules")), codexRule)
+			if claude != example.claude || codex != example.codex || complete != example.complete {
+				t.Errorf("Claude Code allowed: %t, Codex allowed: %t, complete: %t", claude, codex, complete)
+			}
+		})
+	}
+}
+
+func TestCheckChangesNothing(t *testing.T) {
+	machine := newMachine(t, "claude", "codex")
+
+	complete, output := machine.run(Setup{CheckOnly: true}, "")
+
+	if complete || !strings.Contains(output, "✗ The plugin is not installed.") {
+		t.Errorf("the check says\n%s", output)
+	}
+	if machine.read(filepath.Join(machine.claude, "calls")) != "" || machine.read(filepath.Join(machine.codex, "calls")) != "" {
+		t.Error("the check ran an agent's program")
+	}
+}
+
+func TestSetupLeavesAPluginOffThatTheUserTurnedOff(t *testing.T) {
+	machine := newMachine(t, "claude", "codex")
+	machine.write(filepath.Join(machine.claude, "settings.json"), `{"enabledPlugins":{"agent-session@agent-session":false}}`)
+	machine.write(filepath.Join(machine.codex, "config.toml"), "[plugins.\"agent-session@agent-session\"]\nenabled = false\n\n[other]\nenabled = true\n")
+
+	complete, output := machine.run(Setup{AgreeToAll: true}, "")
+
+	if complete || strings.Count(output, "The plugin is turned off.") != 2 {
+		t.Errorf("setup says\n%s", output)
+	}
+}
+
+func TestSetupRefusesSettingsItCannotRead(t *testing.T) {
+	machine := newMachine(t, "claude")
+	path := filepath.Join(machine.claude, "settings.json")
+	machine.write(path, "{ // a comment\n}")
+	setup := Setup{AgreeToAll: true, Input: strings.NewReader(""), Output: &bytes.Buffer{}}
+
+	_, err := setup.Run(t.Context())
+
+	if err == nil || machine.read(path) != "{ // a comment\n}" {
+		t.Errorf("setup answered %v and left %q", err, machine.read(path))
+	}
+}
+
+func TestSetupReportsAnotherVersionOnPath(t *testing.T) {
+	machine := newMachine(t, "claude")
+	other := t.TempDir()
+	machine.write(filepath.Join(other, "ase"), "#!/bin/sh\necho 0.9.0\n")
+	t.Setenv("PATH", os.Getenv("PATH")+":"+other)
+
+	_, output := machine.run(Setup{CheckOnly: true}, "")
+
+	if !strings.Contains(output, "Version 0.9.0 is also installed") {
+		t.Errorf("setup says\n%s", output)
+	}
+}

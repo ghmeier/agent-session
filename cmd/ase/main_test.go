@@ -1,0 +1,135 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"net"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ghmeier/agent-session/internal/client"
+	"github.com/ghmeier/agent-session/internal/node"
+	"github.com/ghmeier/agent-session/internal/protocol"
+)
+
+const (
+	firstID  = "6a81c76c-c92d-5de5-9b58-8770ae60044d"
+	secondID = "6a81c76c-d1aa-7780-8cba-b6562fd7d48b"
+	otherID  = "7f486fe9-8644-4605-ad4f-f3f05e066dfc"
+)
+
+func newProgram(t *testing.T, sessions ...protocol.Session) (program, *bytes.Buffer) {
+	t.Helper()
+	served, err := node.New("laptop", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(served.LocalHandler())
+	t.Cleanup(server.Close)
+	connected := client.New(func(context.Context) (net.Conn, error) { return net.Dial("tcp", server.Listener.Addr().String()) })
+	for _, session := range sessions {
+		if err := connected.Register(t.Context(), session); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output := &bytes.Buffer{}
+	return program{node: connected, input: strings.NewReader(""), output: output}, output
+}
+
+func TestEveryCommandHasHelp(t *testing.T) {
+	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "hook", "node"} {
+		text, err := helpFor(command)
+
+		if err != nil || !strings.HasPrefix(text, "Usage: ase "+command) {
+			t.Errorf("the help of %s is %q, %v", command, text, err)
+		}
+	}
+}
+
+func TestHelpOptionIsNotSentAsAMessage(t *testing.T) {
+	if !asksForHelp([]string{"--help"}) || !asksForHelp([]string{"invite", "-h"}) {
+		t.Error("a help option does not ask for help")
+	}
+	if asksForHelp([]string{"issue-12", "Does", "it", "take", "--help"}) {
+		t.Error("a message that ends in --help asks for help")
+	}
+}
+
+func TestSendRefusesAnUnknownOption(t *testing.T) {
+	ase, output := newProgram(t)
+
+	err := ase.send(t.Context(), []string{"--form", "@opr", "issue-12", "hello"})
+
+	if err == nil || !strings.Contains(err.Error(), `no option "--form"`) || output.Len() > 0 {
+		t.Errorf("send answered %v and printed %q", err, output)
+	}
+}
+
+func TestSendAcceptsTheStartOfASessionID(t *testing.T) {
+	ase, output := newProgram(t, protocol.Session{ID: otherID, Agent: "claude", Repository: "acme/storefront", Branch: "issue-12", Status: protocol.StatusIdle})
+
+	err := ase.send(t.Context(), []string{otherID[:shortIDLength], "hello"})
+
+	messages, _ := ase.node.Receive(t.Context(), otherID, false)
+	if err != nil || len(messages) != 1 || messages[0].Text != "hello" {
+		t.Fatalf("send answered %v, and the session received %v", err, messages)
+	}
+	if expected := "Sent to claude in acme/storefront on issue-12. It is idle, and wakes up to read the message.\n"; output.String() != expected {
+		t.Errorf("send printed %q", output)
+	}
+}
+
+func TestSendRefusesAnAmbiguousStartOfASessionID(t *testing.T) {
+	ase, _ := newProgram(t, protocol.Session{ID: firstID}, protocol.Session{ID: secondID})
+
+	err := ase.send(t.Context(), []string{firstID[:shortIDLength], "hello"})
+
+	if err == nil || !strings.Contains(err.Error(), "several sessions") {
+		t.Errorf("send answered %v", err)
+	}
+}
+
+func TestSendToWorkWithoutASessionNamesTheWorkThatHasOne(t *testing.T) {
+	ase, output := newProgram(t, protocol.Session{ID: otherID, Branch: "issue-12"})
+
+	err := ase.send(t.Context(), []string{"isue-12", "hello"})
+
+	if err != nil || !strings.Contains(output.String(), "No session is on isue-12 yet.") || !strings.Contains(output.String(), "Sessions are on: issue-12") {
+		t.Errorf("send answered %v and printed %q", err, output)
+	}
+}
+
+func TestSessionsAreListedWithIDsThatTellThemApart(t *testing.T) {
+	var output bytes.Buffer
+	sessions := []protocol.Session{
+		{ID: firstID, Agent: "codex", Status: protocol.StatusIdle, LastActive: time.Now()},
+		{ID: secondID, Agent: "claude", Status: protocol.StatusBusy, LastActive: time.Now()},
+	}
+
+	if err := printSessions(&output, sessions, secondID); err != nil {
+		t.Fatal(err)
+	}
+
+	lines := strings.Split(output.String(), "\n")
+	if !strings.HasPrefix(lines[1], firstID[:10]+" ") || !strings.HasPrefix(lines[2], secondID[:10]+" ") {
+		t.Errorf("the list is\n%s", output.String())
+	}
+	if strings.Contains(lines[1], "(this session)") || !strings.HasSuffix(lines[2], "(this session)") {
+		t.Errorf("the list marks the wrong session:\n%s", output.String())
+	}
+}
+
+func TestDeviceColumnAppearsOnlyWithSessionsOnOtherDevices(t *testing.T) {
+	local := protocol.Session{ID: firstID, Device: "laptop.local"}
+	remote := protocol.Session{ID: otherID, Device: "desktop", DeviceID: "d"}
+	var alone, together bytes.Buffer
+
+	printSessions(&alone, []protocol.Session{local}, "")
+	printSessions(&together, []protocol.Session{local, remote}, "")
+
+	if strings.Contains(alone.String(), "DEVICE") || !strings.Contains(together.String(), "DEVICE") {
+		t.Errorf("the lists are\n%s\n%s", alone.String(), together.String())
+	}
+}
