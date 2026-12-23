@@ -18,14 +18,25 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "end", func(_ context.Context, request protocol.EndRequest) (nothing, error) {
 		return nothing{}, node.end(request.Session)
 	})
-	handle(mux, "sessions", func(ctx context.Context, _ nothing) ([]protocol.Session, error) {
-		return node.sessions(ctx), nil
+	handle(mux, "sessions", func(context.Context, nothing) ([]protocol.Session, error) {
+		return node.sessions(), nil
 	})
 	handle(mux, "receive", func(ctx context.Context, request protocol.ReceiveRequest) ([]protocol.Message, error) {
 		return node.receive(ctx, request.Session, request.Wait)
 	})
 	handle(mux, "inbox", func(_ context.Context, request protocol.InboxRequest) ([]protocol.Message, error) {
 		return node.inbox(request.Mailbox), nil
+	})
+	handle(mux, "devices", func(context.Context, nothing) (protocol.DeviceList, error) { return node.listDevices(), nil })
+	handle(mux, "invite", func(context.Context, nothing) (protocol.Invitation, error) { return node.invite() })
+	handle(mux, "join", func(ctx context.Context, invitation protocol.Invitation) (protocol.Device, error) {
+		return node.join(ctx, invitation.Code)
+	})
+	handle(mux, "remove", func(_ context.Context, device protocol.Device) (nothing, error) {
+		return nothing{}, node.removeDevice(device.Name)
+	})
+	handle(mux, "relay", func(_ context.Context, greeting protocol.Greeting) (nothing, error) {
+		return nothing{}, node.setRelay(greeting.Relay)
 	})
 	handle(mux, "send", node.send)
 	handle(mux, "reply", func(ctx context.Context, reply protocol.ReplyRequest) (nothing, error) {
@@ -34,13 +45,24 @@ func (node *Node) LocalHandler() http.Handler {
 	return mux
 }
 
-func (node *Node) PeerHandler(device string) http.Handler {
+func (node *Node) PeerHandler(id string) http.Handler {
 	mux := http.NewServeMux()
-	handle(mux, "sessions", func(context.Context, nothing) ([]protocol.Session, error) {
-		return node.ownSessions(), nil
+	handle(mux, "pair", func(_ context.Context, request protocol.PairRequest) (protocol.PairAnswer, error) {
+		return node.pair(id, request)
+	})
+	handle(mux, "greet", func(_ context.Context, greeting protocol.Greeting) (protocol.DeviceStatus, error) {
+		if _, paired := node.nameOf(id); !paired {
+			return protocol.DeviceStatus{}, errNotPaired
+		}
+		return node.greeted(id, greeting), nil
 	})
 	handle(mux, "send", func(_ context.Context, message protocol.Message) (protocol.SendResult, error) {
-		message.From.Device = device
+		name, paired := node.nameOf(id)
+		if !paired {
+			return protocol.SendResult{}, errNotPaired
+		}
+		message.Device, message.From.Device = "", name
+		message.SentAt = node.now()
 		return protocol.SendResult{}, node.accept(message)
 	})
 	return mux

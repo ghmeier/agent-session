@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
 	"runtime/debug"
@@ -25,7 +26,7 @@ import (
 
 var version string
 
-const usage = `agent-session lets agent sessions on this machine find and message each other.
+const usage = `agent-session lets agent sessions on your devices find and message each other.
 
   agent-session who                       list the sessions
   agent-session send <work> [message]     send to the session on a branch, a ticket key, or a session id
@@ -33,6 +34,11 @@ const usage = `agent-session lets agent sessions on this machine find and messag
   agent-session reply <message> [text]    answer a message
   agent-session list                      print the sessions as JSON
   agent-session inbox @<name>             print a mailbox's messages of the last 7 days as JSON
+  agent-session device                    list the devices paired with this one
+  agent-session device invite             print a code that pairs another device, once, within 10 minutes
+  agent-session device join <code>        pair with the device that printed the code
+  agent-session device remove <name>      stop trusting a device
+  agent-session device relay <url|off>    set the relay that connects devices on different networks
   agent-session hook <claude|codex>       handle an agent's hook; the plugin runs this
   agent-session node                      serve this device's sessions; starts by itself
 
@@ -77,6 +83,8 @@ func run(arguments []string) (int, error) {
 		err = inbox(ctx, node, rest)
 	case "reply":
 		err = reply(ctx, node, rest)
+	case "device":
+		err = device(ctx, node, rest)
 	case "hook":
 		return runHook(ctx, node, rest)
 	case "node":
@@ -257,6 +265,65 @@ func reply(ctx context.Context, node *client.Client, arguments []string) error {
 	}
 	fmt.Println("Answered.")
 	return nil
+}
+
+func device(ctx context.Context, node *client.Client, arguments []string) error {
+	switch {
+	case len(arguments) == 0:
+		return listDevices(ctx, node)
+	case len(arguments) == 1 && arguments[0] == "invite":
+		invitation, err := node.Invite(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("On the other device, within 10 minutes, run:\n\n  agent-session device join %s\n\nIt can then see and message the sessions here, and the other way around.\n", invitation.Code)
+		return nil
+	case len(arguments) == 2 && arguments[0] == "join":
+		joined, err := node.Join(ctx, arguments[1])
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Paired with %s.\n", joined.Name)
+		return nil
+	case len(arguments) == 2 && arguments[0] == "remove":
+		if err := node.RemoveDevice(ctx, arguments[1]); err != nil {
+			return err
+		}
+		fmt.Printf("Removed %s.\n", arguments[1])
+		return nil
+	case len(arguments) == 2 && arguments[0] == "relay":
+		relay := arguments[1]
+		if relay == "off" {
+			relay = ""
+		}
+		return node.SetRelay(ctx, relay)
+	}
+	return errors.New("device takes invite, join <code>, remove <name>, or relay <url|off>")
+}
+
+func listDevices(ctx context.Context, node *client.Client) error {
+	list, err := node.Devices(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("This device is %s. Relay: %s.\n", list.Name, cmp.Or(withoutToken(list.Relay), "none, so devices connect on the same network only"))
+	for _, paired := range list.Devices {
+		state := "not reachable now; messages wait for it"
+		if paired.Reachable {
+			state = "connected"
+		}
+		fmt.Printf("  %s: %s\n", paired.Name, state)
+	}
+	return nil
+}
+
+func withoutToken(relay string) string {
+	address, err := url.Parse(relay)
+	if err != nil {
+		return ""
+	}
+	address.User = nil
+	return address.String()
 }
 
 func sender(sessions []protocol.Session) protocol.Sender {

@@ -38,7 +38,7 @@ func Serve(directory string) error {
 	if err != nil {
 		return err
 	}
-	node, err := New(device, directory, nil)
+	node, err := New(device, directory)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,17 @@ func Serve(directory string) error {
 	if err != nil {
 		return err
 	}
-	server := &http.Server{Handler: node.LocalHandler()}
+	peers, err := node.servePeers(directory)
+	if err != nil {
+		return err
+	}
+	defer node.network.Stop()
+	defer peers.Close()
+	local := node.LocalHandler()
+	server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		node.lastRequest.Store(time.Now().UnixNano())
+		local.ServeHTTP(writer, request)
+	})}
 	go node.maintainUntilUnneeded(server)
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
@@ -61,7 +71,11 @@ func Serve(directory string) error {
 func (node *Node) maintainUntilUnneeded(server *http.Server) {
 	started, lastUsed := executableTime(), time.Now()
 	for range time.Tick(maintenanceInterval) {
+		node.keepConnected()
 		sessions, _ := node.maintain(context.Background())
+		if requested := time.Unix(0, node.lastRequest.Load()); requested.After(lastUsed) {
+			lastUsed = requested
+		}
 		if sessions > 0 {
 			lastUsed = time.Now()
 		}

@@ -39,6 +39,7 @@ type Sender struct {
 type Message struct {
 	ID         string    `json:"id"`
 	Target     string    `json:"target"`
+	Device     string    `json:"device,omitempty"`
 	Repository string    `json:"repository,omitempty"`
 	From       Sender    `json:"from"`
 	InReplyTo  string    `json:"in_reply_to,omitempty"`
@@ -67,4 +68,38 @@ type ReplyRequest struct {
 
 type SendResult struct {
 	Recipient *Session `json:"recipient,omitempty"`
+}
+
+type Greeting struct {
+	Relay string `json:"relay,omitempty"`
+}
+
+type DeviceStatus struct {
+	Relay    string    `json:"relay,omitempty"`
+	Sessions []Session `json:"sessions"`
+}
+
+type PairRequest struct {
+	Secret string `json:"secret"`
+	Name   string `json:"name"`
+	Relay  string `json:"relay,omitempty"`
+}
+
+type PairAnswer struct {
+	Name string `json:"name"`
+}
+
+type Invitation struct {
+	Code string `json:"code"`
+}
+
+type Device struct {
+	Name      string `json:"name"`
+	Reachable bool   `json:"reachable"`
+}
+
+type DeviceList struct {
+	Name    string   `json:"name"`
+	Relay   string   `json:"relay,omitempty"`
+	Devices []Device `json:"devices"`
 }

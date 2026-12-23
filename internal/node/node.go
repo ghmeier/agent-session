@@ -10,12 +10,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/process"
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
@@ -23,9 +24,13 @@ import (
 const (
 	messageLifetime = 7 * 24 * time.Hour
 	peerTimeout     = 3 * time.Second
+
+	descriptionLimit = 200
 )
 
 type state struct {
+	Devices   []Device           `json:"devices,omitempty"`
+	Relay     string             `json:"relay,omitempty"`
 	Sessions  []protocol.Session `json:"sessions"`
 	Pending   []protocol.Message `json:"pending"`
 	Delivered []protocol.Message `json:"delivered"`
@@ -34,19 +39,25 @@ type state struct {
 type Node struct {
 	device  string
 	path    string
-	peers   map[string]*client.Client
+	network network
 	running func() (process.Table, error)
 	now     func() time.Time
 
-	mutex   sync.Mutex
-	state   state
-	waiters map[string]int
-	changed chan struct{}
+	lastRequest atomic.Int64
+	joining     atomic.Int64
+
+	mutex       sync.Mutex
+	state       state
+	remote      map[string][]protocol.Session
+	invitations []invitation
+	waiters     map[string]int
+	changed     chan struct{}
 }
 
-func New(device, directory string, peers map[string]*client.Client) (*Node, error) {
+func New(device, directory string) (*Node, error) {
 	node := &Node{
-		device: device, path: filepath.Join(directory, "state.json"), peers: peers,
+		device: device, path: filepath.Join(directory, "state.json"), network: &link{directory: directory},
+		remote:  map[string][]protocol.Session{},
 		running: process.Running, now: time.Now, waiters: map[string]int{}, changed: make(chan struct{}),
 	}
 	content, err := os.ReadFile(node.path)
@@ -138,28 +149,23 @@ func (node *Node) ownSessions() []protocol.Session {
 	return slices.Clone(node.state.Sessions)
 }
 
-func (node *Node) sessions(ctx context.Context) []protocol.Session {
-	ctx, cancel := context.WithTimeout(ctx, peerTimeout)
-	defer cancel()
-	var mutex sync.Mutex
-	var group sync.WaitGroup
-	sessions := node.ownSessions()
-	for device, peer := range node.peers {
-		group.Go(func() {
-			listed, err := peer.Sessions(ctx)
-			if err != nil {
-				return
-			}
-			for index := range listed {
-				listed[index].Device = device
-			}
-			mutex.Lock()
-			defer mutex.Unlock()
-			sessions = append(sessions, listed...)
-		})
+func (node *Node) sessions() []protocol.Session {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	sessions := slices.Clone(node.state.Sessions)
+	for _, device := range node.state.Devices {
+		sessions = append(sessions, node.remote[device.ID]...)
 	}
-	group.Wait()
 	return sessions
+}
+
+func (node *Node) nameOf(id string) (name string, paired bool) {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	if device := node.state.device(withID(id)); device != nil {
+		return device.Name, true
+	}
+	return "", false
 }
 
 func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.SendResult, error) {
@@ -171,26 +177,31 @@ func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.
 	if err := node.accept(message); err != nil {
 		return protocol.SendResult{}, err
 	}
-	sessions := node.sessions(ctx)
-	recipient, found := node.recipient(message, sessions)
-	node.forward(ctx, sessions)
+	recipient, found := node.recipient(message)
+	node.forward(ctx)
 	if !found {
 		return protocol.SendResult{}, nil
 	}
 	return protocol.SendResult{Recipient: &recipient}, nil
 }
 
-func (node *Node) recipient(message protocol.Message, sessions []protocol.Session) (protocol.Session, bool) {
+func (node *Node) recipient(message protocol.Message) (protocol.Session, bool) {
+	if message.Device != "" {
+		return protocol.Session{ID: message.Target, Device: message.Device}, true
+	}
 	if recipient, found := message.Recipient(node.ownSessions()); found {
 		return recipient, true
 	}
-	return message.Recipient(sessions)
+	return message.Recipient(node.sessions())
 }
 
+var messageID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
+
 func (node *Node) accept(message protocol.Message) error {
-	if message.ID == "" {
-		return errors.New("a message needs an id")
+	if !messageID.MatchString(message.ID) || message.InReplyTo != "" && !messageID.MatchString(message.InReplyTo) {
+		return errors.New("a message needs an id of lowercase letters and digits")
 	}
+	message.From.Description = oneLine(message.From.Description, descriptionLimit)
 	return node.change(func(state *state) error {
 		if !state.has(message.ID) {
 			state.Pending = append(state.Pending, message)
@@ -199,25 +210,32 @@ func (node *Node) accept(message protocol.Message) error {
 	})
 }
 
-func (node *Node) forward(ctx context.Context, sessions []protocol.Session) {
+func (node *Node) forward(ctx context.Context) {
 	node.mutex.Lock()
 	pending := slices.Clone(node.state.Pending)
 	node.mutex.Unlock()
+	devices := map[string]Device{}
+	for _, device := range node.devices() {
+		devices[device.Name] = device
+	}
 	for _, message := range pending {
-		recipient, found := node.recipient(message, sessions)
-		if !found || recipient.Device == node.device {
+		recipient, found := node.recipient(message)
+		device, paired := devices[recipient.Device]
+		if !found || !paired || message.From.Device != "" {
 			continue
 		}
 		message.Target = recipient.ID
 		sending, cancel := context.WithTimeout(ctx, peerTimeout)
-		_, err := node.peers[recipient.Device].Send(sending, message)
+		_, err := node.peer(device).Send(sending, message)
 		cancel()
-		if err == nil {
-			node.change(func(state *state) error {
-				state.Pending = withoutMessage(state.Pending, message.ID)
-				return nil
-			})
+		if err != nil {
+			delete(devices, recipient.Device)
+			continue
 		}
+		node.change(func(state *state) error {
+			state.Pending = withoutMessage(state.Pending, message.ID)
+			return nil
+		})
 	}
 }
 
@@ -267,7 +285,7 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 	}
 	var taken []protocol.Message
 	for _, message := range node.state.Pending {
-		if recipient, found := message.Recipient(node.state.Sessions); found && recipient.ID == id {
+		if recipient, found := message.Recipient(node.state.Sessions); message.Device == "" && found && recipient.ID == id {
 			taken = append(taken, message)
 		}
 	}
@@ -290,7 +308,7 @@ func (node *Node) inbox(mailbox string) []protocol.Message {
 	defer node.mutex.Unlock()
 	messages := []protocol.Message{}
 	for _, message := range node.state.Pending {
-		if message.Target == mailbox {
+		if message.Target == mailbox && message.Device == "" {
 			messages = append(messages, message)
 		}
 	}
@@ -307,7 +325,7 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 	original := node.state.Delivered[index]
 	node.mutex.Unlock()
 	if target := cmp.Or(original.From.Mailbox, original.From.Session); target != "" {
-		_, err := node.send(ctx, protocol.Message{Target: target, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
+		_, err := node.send(ctx, protocol.Message{Target: target, Device: original.From.Device, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
 		return err
 	}
 	return node.change(func(state *state) error {
@@ -338,9 +356,8 @@ func (node *Node) maintain(ctx context.Context) (sessions int, err error) {
 			return nil
 		})
 	}
-	if len(node.peers) > 0 {
-		node.forward(ctx, node.sessions(ctx))
-	}
+	node.refreshDevices(ctx)
+	node.forward(ctx)
 	return len(node.ownSessions()), err
 }
 

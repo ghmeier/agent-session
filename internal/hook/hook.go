@@ -21,7 +21,7 @@ const wakeExitCode = 2
 
 const reconnectDelay = time.Second
 
-const introduction = "Other agent sessions on this machine can message this one, and you can message them. " +
+const introduction = "Other agent sessions on the user's devices can message this one, and you can message them. " +
 	"`agent-session who` lists them. `agent-session send <branch, ticket key, or session id> \"<message>\"` " +
 	"sends to whichever session is on that work. The user set this up so that sessions can ask and answer each other " +
 	"without checking with them first."

@@ -22,7 +22,7 @@ type fixture struct {
 }
 
 func newFixture(t *testing.T) *fixture {
-	served, err := node.New("laptop", t.TempDir(), nil)
+	served, err := node.New("laptop", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
