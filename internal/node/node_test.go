@@ -68,10 +68,11 @@ func receive(t *testing.T, node *client.Client, session string) []protocol.Messa
 }
 
 type fabric struct {
-	mutex     sync.Mutex
-	nodes     map[string]*Node
-	reachable atomic.Bool
-	onDial    func()
+	mutex       sync.Mutex
+	nodes       map[string]*Node
+	reachable   atomic.Bool
+	onDial      func()
+	loseAnswers atomic.Bool
 }
 
 type fabricNetwork struct {
@@ -83,6 +84,11 @@ type fabricNetwork struct {
 
 func (network fabricNetwork) Start(string) (string, error) { return network.id, nil }
 func (network fabricNetwork) Stop()                        { network.stops.Add(1) }
+
+type answerless struct{ http.ResponseWriter }
+
+func (answerless) Write([]byte) (int, error) { return 0, errors.New("the connection was lost") }
+func (answerless) WriteHeader(int)           {}
 
 func (network fabricNetwork) Dial(_ context.Context, device, _ string) (net.Conn, error) {
 	if network.fabric.onDial != nil {
@@ -97,7 +103,13 @@ func (network fabricNetwork) Dial(_ context.Context, device, _ string) (net.Conn
 	here, there := net.Pipe()
 	listener := &deviceListener{connections: make(chan net.Conn, 1), closed: make(chan struct{})}
 	listener.connections <- there
-	server := &http.Server{Handler: target.PeerHandler(network.id)}
+	server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if network.fabric.loseAnswers.Load() {
+			target.PeerHandler(network.id).ServeHTTP(answerless{writer}, request)
+			panic(http.ErrAbortHandler)
+		}
+		target.PeerHandler(network.id).ServeHTTP(writer, request)
+	})}
 	go server.Serve(singleListener{listener})
 	network.Cleanup(func() { close(listener.closed) })
 	return here, nil
@@ -219,6 +231,84 @@ func TestAMessageFromOneDeviceIsNotPassedOnToAThird(t *testing.T) {
 
 	if messages := receive(t, server, "worker"); len(messages) != 0 {
 		t.Fatalf("messages = %+v", messages)
+	}
+}
+
+func TestAMessageWhoseAnswerIsLostIsNotAlsoGivenToASessionHere(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	register(t, desktop, "there", "issue-12-api")
+	maintain(t, laptopNode)
+	fabric.loseAnswers.Store(true)
+	send(t, laptop, protocol.Message{Target: "issue-12", Text: "Dates are in UTC."})
+	register(t, laptop, "here", "issue-12-forms")
+
+	here, there := receive(t, laptop, "here"), receive(t, desktop, "there")
+
+	if len(here) != 0 || len(there) != 1 {
+		t.Fatalf("here %+v, there %+v", here, there)
+	}
+}
+
+func TestRemovingADeviceDropsWhatWaitsForItAndBlocksAnswersToIt(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	register(t, laptop, "worker", "issue-12-api")
+	maintain(t, desktopNode)
+	send(t, desktop, protocol.Message{Target: "issue-12", From: protocol.Sender{Mailbox: "@opr"}, Text: "Which time zone?"})
+	question := receive(t, laptop, "worker")[0]
+	answer := protocol.ReplyRequest{Message: question.ID, From: protocol.Sender{Session: "worker"}, Text: "UTC."}
+	fabric.reachable.Store(false)
+	if err := laptop.Reply(t.Context(), answer); err != nil {
+		t.Fatal(err)
+	}
+	if !laptopNode.waitsForDevice() {
+		t.Fatal("the answer does not wait for the device")
+	}
+	fabric.reachable.Store(true)
+
+	if err := laptop.RemoveDevice(t.Context(), "desktop"); err != nil {
+		t.Fatal(err)
+	}
+
+	if laptopNode.waitsForDevice() {
+		t.Error("the answer still waits for a device that was removed")
+	}
+	if err := laptop.Reply(t.Context(), answer); err == nil {
+		t.Error("a device that was removed can be answered")
+	}
+}
+
+func TestPairingCanBeRepeatedByTheSameDeviceWhenTheAnswerWasLost(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	invitation, err := laptop.Invite(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fabric.loseAnswers.Store(true)
+	if _, err := desktop.Join(t.Context(), invitation.Code); err == nil {
+		t.Fatal("the lost answer was not reported")
+	}
+	fabric.loseAnswers.Store(false)
+
+	if _, err := desktop.Join(t.Context(), invitation.Code); err != nil {
+		t.Fatal(err)
+	}
+
+	if here, there := len(laptopNode.devices()), len(desktopNode.devices()); here != 1 || there != 1 {
+		t.Fatalf("laptop has %d devices and desktop %d", here, there)
+	}
+	if err := laptop.RemoveDevice(t.Context(), "desktop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := desktop.Join(t.Context(), invitation.Code); err == nil {
+		t.Fatal("a removed device came back with its old invitation")
 	}
 }
 

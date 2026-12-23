@@ -59,6 +59,8 @@ dependencies = [
  "anyhow",
  "iroh",
  "iroh-mdns-address-lookup",
+ "n0-future",
+ "percent-encoding",
  "tokio",
  "url",
 ]

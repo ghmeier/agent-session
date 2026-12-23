@@ -37,6 +37,7 @@ type network interface {
 type invitation struct {
 	secret  string
 	expires time.Time
+	usedBy  string
 }
 
 var errNotPaired = errors.New("this device is not paired with that one")
@@ -85,7 +86,9 @@ func (node *Node) listDevices() protocol.DeviceList {
 
 func (node *Node) invite() (protocol.Invitation, error) {
 	relay := node.relay()
-	id, err := node.network.Start(relay)
+	node.joining.Add(1)
+	defer node.joining.Add(-1)
+	id, err := node.startNetwork()
 	if err != nil {
 		return protocol.Invitation{}, err
 	}
@@ -124,7 +127,7 @@ func (node *Node) join(ctx context.Context, code string) (protocol.Device, error
 		}
 		own = relay
 	}
-	ownID, err := node.network.Start(own)
+	ownID, err := node.startNetwork()
 	if err != nil {
 		return protocol.Device{}, err
 	}
@@ -149,10 +152,10 @@ func (node *Node) pair(id string, request protocol.PairRequest) (protocol.PairAn
 	node.mutex.Lock()
 	open := node.openInvitations()
 	accepted := slices.IndexFunc(open, func(invitation invitation) bool {
-		return subtle.ConstantTimeCompare([]byte(invitation.secret), []byte(request.Secret)) == 1
+		return subtle.ConstantTimeCompare([]byte(invitation.secret), []byte(request.Secret)) == 1 && (invitation.usedBy == "" || invitation.usedBy == id)
 	})
 	if accepted >= 0 {
-		open = slices.Delete(open, accepted, accepted+1)
+		open[accepted].usedBy = id
 	}
 	node.invitations = open
 	node.mutex.Unlock()
@@ -190,8 +193,11 @@ func (node *Node) removeDevice(name string) error {
 		if device == nil {
 			return fmt.Errorf("no paired device is named %s", name)
 		}
-		delete(node.remote, device.ID)
-		state.Devices = slices.DeleteFunc(state.Devices, withName(name))
+		id := device.ID
+		delete(node.remote, id)
+		state.Devices = slices.DeleteFunc(state.Devices, withID(id))
+		state.Pending = slices.DeleteFunc(state.Pending, func(message protocol.Message) bool { return message.DeviceID == id })
+		node.invitations = slices.DeleteFunc(node.invitations, func(open invitation) bool { return open.usedBy == id })
 		return nil
 	})
 }
@@ -208,7 +214,6 @@ func (node *Node) setRelay(relay string) error {
 	}); err != nil {
 		return err
 	}
-	node.network.Stop()
 	return node.keepConnected()
 }
 
@@ -217,10 +222,21 @@ func validateRelay(relay string) error {
 	if err != nil || address.Host == "" || address.Scheme != "https" && address.Scheme != "http" || strings.ContainsAny(relay, " \t\n") {
 		return fmt.Errorf("a relay is a web address such as https://relay.example.com, not %q", relay)
 	}
+	if _, hasPassword := address.User.Password(); hasPassword {
+		return errors.New("a relay address takes only a token before the @, as in https://<token>@relay.example.com")
+	}
 	return nil
 }
 
+func (node *Node) startNetwork() (id string, err error) {
+	node.connecting.Lock()
+	defer node.connecting.Unlock()
+	return node.network.Start(node.relay())
+}
+
 func (node *Node) keepConnected() error {
+	node.connecting.Lock()
+	defer node.connecting.Unlock()
 	node.mutex.Lock()
 	node.invitations = node.openInvitations()
 	needed := len(node.state.Devices) > 0 || len(node.invitations) > 0 || node.joining.Load() > 0
@@ -253,7 +269,7 @@ func (node *Node) refreshDevices(ctx context.Context) {
 			}
 			node.learnRelay(device.ID, status.Relay)
 			for index := range status.Sessions {
-				status.Sessions[index].Device = device.Name
+				status.Sessions[index].Device, status.Sessions[index].DeviceID = device.Name, device.ID
 			}
 			node.remote[device.ID] = status.Sessions
 		})

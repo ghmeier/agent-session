@@ -61,7 +61,7 @@ func (node *Node) PeerHandler(id string) http.Handler {
 		if !paired {
 			return protocol.SendResult{}, errNotPaired
 		}
-		message.Device, message.From.Device = "", name
+		message.DeviceID, message.From.Device, message.From.DeviceID = "", name, id
 		message.SentAt = node.now()
 		return protocol.SendResult{}, node.accept(message)
 	})

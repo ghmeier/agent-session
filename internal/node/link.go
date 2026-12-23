@@ -22,6 +22,7 @@ const (
 	linkStartLimit   = 10 * time.Second
 	introductionTime = 5 * time.Second
 	lineLimit        = 1024
+	acceptPause      = 100 * time.Millisecond
 )
 
 type link struct {
@@ -47,11 +48,7 @@ func (link *link) Start(relay string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	arguments := []string{link.directory}
-	if relay != "" {
-		arguments = append(arguments, relay)
-	}
-	command := exec.Command(program, arguments...)
+	command := exec.Command(program, link.directory)
 	log, err := os.OpenFile(filepath.Join(link.directory, "link.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return "", err
@@ -69,6 +66,7 @@ func (link *link) Start(relay string) (string, error) {
 	if err := command.Start(); err != nil {
 		return "", err
 	}
+	io.WriteString(stdin, relay+"\n")
 	timer := time.AfterFunc(linkStartLimit, func() { command.Process.Kill() })
 	id, readError := bufio.NewReader(stdout).ReadString('\n')
 	timer.Stop()
@@ -180,6 +178,7 @@ type deviceListener struct {
 	net.Listener
 	connections chan net.Conn
 	closed      chan struct{}
+	paired      func(device string) bool
 }
 
 func (node *Node) servePeers(directory string) (*http.Server, error) {
@@ -201,7 +200,10 @@ func (node *Node) servePeers(directory string) (*http.Server, error) {
 			node.PeerHandler(request.Context().Value(deviceKey{}).(string)).ServeHTTP(writer, request)
 		}),
 	}
-	introduced := &deviceListener{Listener: listener, connections: make(chan net.Conn), closed: make(chan struct{})}
+	introduced := &deviceListener{Listener: listener, connections: make(chan net.Conn), closed: make(chan struct{}), paired: func(device string) bool {
+		_, paired := node.nameOf(device)
+		return paired
+	}}
 	go introduced.accept()
 	go server.Serve(introduced)
 	return server, nil
@@ -211,12 +213,23 @@ func (listener *deviceListener) accept() {
 	defer close(listener.closed)
 	for {
 		connection, err := listener.Listener.Accept()
-		if err != nil {
+		if errors.Is(err, net.ErrClosed) {
 			return
+		}
+		if err != nil {
+			time.Sleep(acceptPause)
+			continue
 		}
 		go func() {
 			connection.SetReadDeadline(time.Now().Add(introductionTime))
 			device, err := readLine(connection)
+			if err == nil {
+				standing := "stranger\n"
+				if listener.paired(device) {
+					standing = "paired\n"
+				}
+				_, err = io.WriteString(connection, standing)
+			}
 			if err != nil {
 				connection.Close()
 				return

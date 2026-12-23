@@ -18,6 +18,7 @@ type Reply struct {
 type Session struct {
 	ID          string    `json:"id"`
 	Device      string    `json:"device"`
+	DeviceID    string    `json:"device_id,omitempty"`
 	Agent       string    `json:"agent"`
 	Directory   string    `json:"directory"`
 	Repository  string    `json:"repository"`
@@ -33,13 +34,14 @@ type Sender struct {
 	Session     string `json:"session,omitempty"`
 	Mailbox     string `json:"mailbox,omitempty"`
 	Device      string `json:"device,omitempty"`
+	DeviceID    string `json:"device_id,omitempty"`
 	Description string `json:"description"`
 }
 
 type Message struct {
 	ID         string    `json:"id"`
 	Target     string    `json:"target"`
-	Device     string    `json:"device,omitempty"`
+	DeviceID   string    `json:"device_id,omitempty"`
 	Repository string    `json:"repository,omitempty"`
 	From       Sender    `json:"from"`
 	InReplyTo  string    `json:"in_reply_to,omitempty"`

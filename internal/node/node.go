@@ -45,6 +45,7 @@ type Node struct {
 
 	lastRequest atomic.Int64
 	joining     atomic.Int64
+	connecting  sync.Mutex
 
 	mutex       sync.Mutex
 	state       state
@@ -186,8 +187,9 @@ func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.
 }
 
 func (node *Node) recipient(message protocol.Message) (protocol.Session, bool) {
-	if message.Device != "" {
-		return protocol.Session{ID: message.Target, Device: message.Device}, true
+	if message.DeviceID != "" {
+		name, paired := node.nameOf(message.DeviceID)
+		return protocol.Session{ID: message.Target, Device: name, DeviceID: message.DeviceID}, paired
 	}
 	if recipient, found := message.Recipient(node.ownSessions()); found {
 		return recipient, true
@@ -214,22 +216,26 @@ func (node *Node) forward(ctx context.Context) {
 	node.mutex.Lock()
 	pending := slices.Clone(node.state.Pending)
 	node.mutex.Unlock()
-	devices := map[string]Device{}
-	for _, device := range node.devices() {
-		devices[device.Name] = device
-	}
+	failed := map[string]bool{}
 	for _, message := range pending {
-		recipient, found := node.recipient(message)
-		device, paired := devices[recipient.Device]
-		if !found || !paired || message.From.Device != "" {
+		if message.From.DeviceID != "" {
 			continue
 		}
-		message.Target = recipient.ID
+		recipient, found := node.recipient(message)
+		if !found || recipient.DeviceID == "" || failed[recipient.DeviceID] {
+			continue
+		}
+		// A lost answer leaves open whether the device has the message, so no other device or session may get it.
+		device, chosen := node.chooseDevice(message.ID, recipient.DeviceID)
+		if !chosen {
+			continue
+		}
+		message.DeviceID = ""
 		sending, cancel := context.WithTimeout(ctx, peerTimeout)
 		_, err := node.peer(device).Send(sending, message)
 		cancel()
 		if err != nil {
-			delete(devices, recipient.Device)
+			failed[device.ID] = true
 			continue
 		}
 		node.change(func(state *state) error {
@@ -237,6 +243,29 @@ func (node *Node) forward(ctx context.Context) {
 			return nil
 		})
 	}
+}
+
+func (node *Node) chooseDevice(message, id string) (chosen Device, found bool) {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	device := node.state.device(withID(id))
+	index := slices.IndexFunc(node.state.Pending, func(pending protocol.Message) bool { return pending.ID == message })
+	if device == nil || index < 0 {
+		return Device{}, false
+	}
+	if node.state.Pending[index].DeviceID != id {
+		node.state.Pending[index].DeviceID = id
+		if node.save() != nil {
+			return Device{}, false
+		}
+	}
+	return *device, true
+}
+
+func (node *Node) waitsForDevice() bool {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	return slices.ContainsFunc(node.state.Pending, func(message protocol.Message) bool { return message.DeviceID != "" })
 }
 
 func withoutMessage(messages []protocol.Message, id string) []protocol.Message {
@@ -285,7 +314,7 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 	}
 	var taken []protocol.Message
 	for _, message := range node.state.Pending {
-		if recipient, found := message.Recipient(node.state.Sessions); message.Device == "" && found && recipient.ID == id {
+		if recipient, found := message.Recipient(node.state.Sessions); message.DeviceID == "" && found && recipient.ID == id {
 			taken = append(taken, message)
 		}
 	}
@@ -308,7 +337,7 @@ func (node *Node) inbox(mailbox string) []protocol.Message {
 	defer node.mutex.Unlock()
 	messages := []protocol.Message{}
 	for _, message := range node.state.Pending {
-		if message.Target == mailbox && message.Device == "" {
+		if message.Target == mailbox && message.DeviceID == "" {
 			messages = append(messages, message)
 		}
 	}
@@ -324,8 +353,13 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 	}
 	original := node.state.Delivered[index]
 	node.mutex.Unlock()
+	if id := original.From.DeviceID; id != "" {
+		if _, paired := node.nameOf(id); !paired {
+			return errNotPaired
+		}
+	}
 	if target := cmp.Or(original.From.Mailbox, original.From.Session); target != "" {
-		_, err := node.send(ctx, protocol.Message{Target: target, Device: original.From.Device, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
+		_, err := node.send(ctx, protocol.Message{Target: target, DeviceID: original.From.DeviceID, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
 		return err
 	}
 	return node.change(func(state *state) error {

@@ -177,9 +177,14 @@ func list(ctx context.Context, node *client.Client) error {
 	output := struct {
 		Sessions []listed `json:"sessions"`
 	}{Sessions: []listed{}}
+	here, _ := os.Hostname()
 	for _, session := range sessions {
+		name := describe(session)
+		if session.Device != here {
+			name += ", " + session.Device
+		}
 		output.Sessions = append(output.Sessions, listed{
-			ID: session.ID, Name: describe(session), Repository: session.Repository, Branch: session.Branch,
+			ID: session.ID, Name: name, Repository: session.Repository, Branch: session.Branch,
 			Status: session.Status, LastActive: session.LastActive, LastReply: session.LastReply,
 		})
 	}
@@ -331,10 +336,9 @@ func sender(sessions []protocol.Session) protocol.Sender {
 	if err != nil {
 		return protocol.Sender{Description: "an unknown sender"}
 	}
-	device, _ := os.Hostname()
 	for _, ancestor := range table.Ancestors(os.Getpid()) {
 		for _, session := range sessions {
-			if session.Device == device && session.ProcessID == ancestor.ID {
+			if session.ProcessID == ancestor.ID {
 				return protocol.Sender{Session: session.ID, Description: "another agent session, " + describe(session)}
 			}
 		}

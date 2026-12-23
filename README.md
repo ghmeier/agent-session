@@ -105,7 +105,8 @@ command starts it, it stops when it has had no sessions for ten minutes, and it 
 Hooks and commands talk to the node over a socket that only your user can open. Nodes talk to each other with the same
 protocol, so a message takes the same path on one device as it does between two. Once a device is paired, the node runs
 `agent-session-link`, a small Rust program that connects devices with [iroh](https://www.iroh.computer): each device has
-its own key, and connections are encrypted and only accepted from the keys you paired.
+its own key, and connections are encrypted. A device that is not paired can do nothing but
+present an invitation.
 
 ## Trust
 

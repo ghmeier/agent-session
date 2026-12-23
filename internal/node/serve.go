@@ -76,7 +76,7 @@ func (node *Node) maintainUntilUnneeded(server *http.Server) {
 		if requested := time.Unix(0, node.lastRequest.Load()); requested.After(lastUsed) {
 			lastUsed = requested
 		}
-		if sessions > 0 {
+		if sessions > 0 || node.waitsForDevice() {
 			lastUsed = time.Now()
 		}
 		// A new version was installed. The next client starts it, and waiting hooks connect again.
