@@ -133,3 +133,21 @@ func TestDeviceColumnAppearsOnlyWithSessionsOnOtherDevices(t *testing.T) {
 		t.Errorf("the lists are\n%s\n%s", alone.String(), together.String())
 	}
 }
+
+func TestASessionReachedThroughAnotherDeviceNamesBoth(t *testing.T) {
+	direct := protocol.Session{Device: "vm", DeviceID: "d"}
+	shared := protocol.Session{Device: "vm-2", DeviceID: "e", Through: "laptop.local"}
+
+	if deviceOf(direct) != "vm" || deviceOf(shared) != "vm-2 through laptop" {
+		t.Fatalf("direct %q, shared %q", deviceOf(direct), deviceOf(shared))
+	}
+}
+
+func TestADeviceReachedThroughAnotherIsNotShownAsPairedWithACode(t *testing.T) {
+	direct := protocol.Device{Name: "vm", Reachable: true}
+	shared := protocol.Device{Name: "vm-2", Reachable: true, Through: "laptop"}
+
+	if pairing(direct) != "a one-time code" || pairing(shared) != "reached through laptop" {
+		t.Fatalf("direct %q, shared %q", pairing(direct), pairing(shared))
+	}
+}

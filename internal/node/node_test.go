@@ -77,6 +77,7 @@ type fabric struct {
 	onDial      func()
 	addresses   map[string][]string
 	loseAnswers atomic.Bool
+	asleep      sync.Map
 }
 
 type fabricNetwork struct {
@@ -102,7 +103,7 @@ func (network fabricNetwork) Dial(_ context.Context, device string, _ protocol.R
 	network.fabric.mutex.Lock()
 	defer network.fabric.mutex.Unlock()
 	target := network.fabric.nodes[device]
-	if target == nil || !network.fabric.reachable.Load() {
+	if _, asleep := network.fabric.asleep.Load(device); asleep || target == nil || !network.fabric.reachable.Load() {
 		return nil, errors.New("asleep")
 	}
 	here, there := net.Pipe()

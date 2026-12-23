@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/process"
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
@@ -33,6 +34,7 @@ type state struct {
 	Devices   []Device           `json:"devices,omitempty"`
 	Relay     string             `json:"relay,omitempty"`
 	Reusable  string             `json:"reusable_secret,omitempty"`
+	Removed   []string           `json:"removed_devices,omitempty"`
 	Sessions  []protocol.Session `json:"sessions"`
 	Pending   []protocol.Message `json:"pending"`
 	Delivered []protocol.Message `json:"delivered"`
@@ -54,7 +56,10 @@ type Node struct {
 
 	mutex       sync.Mutex
 	state       state
+	id          string
 	remote      map[string]protocol.DeviceStatus
+	sharedNames map[string]string
+	toPassOn    chan struct{}
 	inboxReads  map[string]time.Time
 	invitations []invitation
 	waiters     map[string]int
@@ -64,7 +69,7 @@ type Node struct {
 func New(device, directory string) (*Node, error) {
 	node := &Node{
 		device: device, path: filepath.Join(directory, "state.json"), network: &link{directory: directory},
-		remote: map[string]protocol.DeviceStatus{}, inboxReads: map[string]time.Time{},
+		remote: map[string]protocol.DeviceStatus{}, sharedNames: map[string]string{}, toPassOn: make(chan struct{}, 1), inboxReads: map[string]time.Time{},
 		running: process.Running, now: time.Now, waiters: map[string]int{}, changed: make(chan struct{}),
 	}
 	content, err := os.ReadFile(node.path)
@@ -168,6 +173,9 @@ func (node *Node) knownSessions() []protocol.Session {
 	for _, device := range node.state.Devices {
 		sessions = append(sessions, node.remote[device.ID].Sessions...)
 	}
+	for _, device := range node.sharedDevices() {
+		sessions = append(sessions, device.Sessions...)
+	}
 	return sessions
 }
 
@@ -191,6 +199,7 @@ func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.
 			return protocol.SendResult{}, err
 		}
 	}
+	message.From.Device, message.From.DeviceID, message.From.Through, message.From.ThroughID = "", "", "", ""
 	message.ID, message.SentAt = strings.ToLower(rand.Text()[:12]), node.now()
 	if err := node.accept(message); err != nil {
 		return protocol.SendResult{}, err
@@ -214,6 +223,13 @@ func (node *Node) locateMailbox(target string) (mailbox, deviceID string, err er
 			return mailbox, paired.ID, nil
 		}
 	}
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	for _, shared := range node.sharedDevices() {
+		if sameDevice(device, shared.Name) {
+			return mailbox, shared.ID, nil
+		}
+	}
 	return "", "", fmt.Errorf("no paired device is named %q; ase device lists them", device)
 }
 
@@ -223,8 +239,11 @@ func sameDevice(written, name string) bool {
 
 func (node *Node) recipient(message protocol.Message) (protocol.Session, bool) {
 	if message.DeviceID != "" {
-		name, paired := node.nameOf(message.DeviceID)
-		return protocol.Session{ID: message.Target, Device: name, DeviceID: message.DeviceID}, paired
+		name, known := node.nameOf(message.DeviceID)
+		if !known {
+			name, known = node.sharedNameOf(message.DeviceID)
+		}
+		return protocol.Session{ID: message.Target, Device: name, DeviceID: message.DeviceID}, known
 	}
 	return message.Recipient(node.sessions())
 }
@@ -250,24 +269,29 @@ func (node *Node) forward(ctx context.Context) {
 	node.mutex.Unlock()
 	failed := map[string]bool{}
 	for _, message := range pending {
-		if message.From.DeviceID != "" {
-			continue
+		destination := message.DeviceID
+		if destination == "" && message.From.DeviceID == "" {
+			recipient, _ := node.recipient(message)
+			destination = recipient.DeviceID
 		}
-		recipient, found := node.recipient(message)
-		if !found || recipient.DeviceID == "" || failed[recipient.DeviceID] {
+		if destination == "" {
 			continue
 		}
 		// A lost answer leaves open whether the device has the message, so no other device or session may get it.
-		device, chosen := node.chooseDevice(message.ID, recipient.DeviceID)
-		if !chosen {
+		device, chosen := node.chooseDevice(message.ID, destination)
+		if !chosen || failed[device.ID] {
 			continue
 		}
-		message.DeviceID = ""
+		message.DeviceID, message.ThroughID = "", ""
+		if device.ID != destination {
+			message.DeviceID = destination
+		}
 		sending, cancel := context.WithTimeout(ctx, peerTimeout)
 		_, err := node.peer(device).Send(sending, message)
 		cancel()
 		if err != nil {
-			failed[device.ID] = true
+			_, unreachable := errors.AsType[client.ConnectionError](err)
+			failed[device.ID] = unreachable
 			continue
 		}
 		node.change(func(state *state) error {
@@ -277,16 +301,24 @@ func (node *Node) forward(ctx context.Context) {
 	}
 }
 
-func (node *Node) chooseDevice(message, id string) (chosen Device, found bool) {
+func (node *Node) chooseDevice(message, destination string) (chosen Device, found bool) {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
-	device := node.state.device(withID(id))
 	index := slices.IndexFunc(node.state.Pending, func(pending protocol.Message) bool { return pending.ID == message })
-	if device == nil || index < 0 {
+	if index < 0 {
 		return Device{}, false
 	}
-	if node.state.Pending[index].DeviceID != id {
-		node.state.Pending[index].DeviceID = id
+	pending := &node.state.Pending[index]
+	device, through := node.state.device(withID(destination)), ""
+	if device == nil && pending.From.DeviceID == "" {
+		through = cmp.Or(pending.ThroughID, node.sharedBy(destination))
+		device = node.state.device(withID(through))
+	}
+	if device == nil {
+		return Device{}, false
+	}
+	if pending.DeviceID != destination || pending.ThroughID != through {
+		pending.DeviceID, pending.ThroughID = destination, through
 		if node.save() != nil {
 			return Device{}, false
 		}
@@ -389,6 +421,11 @@ func (node *Node) openMailboxes() []string {
 			open = append(open, mailbox+"@"+device.Name)
 		}
 	}
+	for _, device := range node.sharedDevices() {
+		for _, mailbox := range device.Mailboxes {
+			open = append(open, mailbox+"@"+device.Name)
+		}
+	}
 	return open
 }
 
@@ -414,13 +451,11 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 	}
 	original := node.state.Delivered[index]
 	node.mutex.Unlock()
-	if id := original.From.DeviceID; id != "" {
-		if _, paired := node.nameOf(id); !paired {
-			return errNotPaired
-		}
+	if !node.canAnswer(original.From) {
+		return errNotPaired
 	}
 	if target := cmp.Or(original.From.Mailbox, original.From.Session); target != "" {
-		_, err := node.send(ctx, protocol.Message{Target: target, DeviceID: original.From.DeviceID, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
+		_, err := node.send(ctx, protocol.Message{Target: target, DeviceID: original.From.DeviceID, ThroughID: original.From.ThroughID, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
 		return err
 	}
 	return node.change(func(state *state) error {

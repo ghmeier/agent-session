@@ -209,6 +209,9 @@ func Render(messages []protocol.Message) string {
 		if message.From.Device != "" {
 			sender += ", on the device " + message.From.Device
 		}
+		if message.From.Through != "" {
+			sender += ", passed on by the device " + message.From.Through
+		}
 		rendered = append(rendered, fmt.Sprintf("Message %s from %s:\n<message>\n%s\n</message>\n%s", message.ID, sender, text, answer))
 	}
 	if len(rendered) == 0 {

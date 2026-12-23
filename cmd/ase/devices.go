@@ -108,6 +108,9 @@ func reachability(device protocol.Device) string {
 }
 
 func pairing(device protocol.Device) string {
+	if device.Through != "" {
+		return "reached through " + device.Through
+	}
 	if device.Temporary {
 		return "the reusable code"
 	}

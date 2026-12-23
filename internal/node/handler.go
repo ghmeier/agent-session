@@ -64,13 +64,7 @@ func (node *Node) PeerHandler(id string) http.Handler {
 		return node.greeted(id, greeting), nil
 	})
 	handle(mux, "send", func(_ context.Context, message protocol.Message) (protocol.SendResult, error) {
-		name, paired := node.nameOf(id)
-		if !paired {
-			return protocol.SendResult{}, errNotPaired
-		}
-		message.DeviceID, message.From.Device, message.From.DeviceID = "", name, id
-		message.SentAt = node.now()
-		return protocol.SendResult{}, node.accept(message)
+		return protocol.SendResult{}, node.acceptFromDevice(id, message)
 	})
 	return mux
 }

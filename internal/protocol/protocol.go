@@ -19,6 +19,7 @@ type Session struct {
 	ID          string    `json:"id"`
 	Device      string    `json:"device"`
 	DeviceID    string    `json:"device_id,omitempty"`
+	Through     string    `json:"through,omitempty"`
 	Agent       string    `json:"agent"`
 	Directory   string    `json:"directory"`
 	Repository  string    `json:"repository"`
@@ -36,6 +37,8 @@ type Sender struct {
 	Mailbox     string `json:"mailbox,omitempty"`
 	Device      string `json:"device,omitempty"`
 	DeviceID    string `json:"device_id,omitempty"`
+	Through     string `json:"through,omitempty"`
+	ThroughID   string `json:"through_id,omitempty"`
 	Description string `json:"description"`
 }
 
@@ -43,6 +46,7 @@ type Message struct {
 	ID         string    `json:"id"`
 	Target     string    `json:"target"`
 	DeviceID   string    `json:"device_id,omitempty"`
+	ThroughID  string    `json:"through_id,omitempty"`
 	Repository string    `json:"repository,omitempty"`
 	From       Sender    `json:"from"`
 	InReplyTo  string    `json:"in_reply_to,omitempty"`
@@ -86,6 +90,16 @@ type DeviceStatus struct {
 	Route
 	Sessions  []Session `json:"sessions"`
 	Mailboxes []string  `json:"mailboxes,omitempty"`
+
+	AcceptsPassedOn bool           `json:"accepts_passed_on,omitempty"`
+	Shared          []SharedDevice `json:"shared,omitempty"`
+}
+
+type SharedDevice struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Sessions  []Session `json:"sessions"`
+	Mailboxes []string  `json:"mailboxes,omitempty"`
 }
 
 type PairRequest struct {
@@ -110,6 +124,7 @@ type Device struct {
 	Name      string `json:"name"`
 	Reachable bool   `json:"reachable"`
 	Temporary bool   `json:"temporary,omitempty"`
+	Through   string `json:"through,omitempty"`
 }
 
 type DeviceList struct {
