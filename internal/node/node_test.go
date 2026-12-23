@@ -3,12 +3,11 @@ package node
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -332,11 +331,10 @@ func TestAnInvitationWorksOnceAndNotAfterItExpires(t *testing.T) {
 	}
 	laptopNode.now = func() time.Time { return time.Now().Add(invitationLifetime + time.Second) }
 
-	guess, err := json.Marshal(invitationCode{ID: idOf("laptop"), Secret: "GUESS"})
+	guessed, err := encodeInvitation(idOf("laptop"), strings.Repeat("A", secretLength), protocol.Route{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	guessed := base64.RawURLEncoding.EncodeToString(guess)
 	for name, code := range map[string]string{"used": used, "expired": expired.Code, "guessed": guessed} {
 		if _, err := stranger.Join(t.Context(), code); err == nil {
 			t.Errorf("a stranger joined with a code that was %s", name)
@@ -696,6 +694,29 @@ func TestAMailboxKeepsTheAnswersToItsMessages(t *testing.T) {
 	}
 	if taken := receive(t, node, "worker"); len(taken) != 0 {
 		t.Fatalf("the session took %+v", taken)
+	}
+}
+
+func TestAnOlderNodeMakesWayForTheOneOfANewerCommand(t *testing.T) {
+	older, newer := newNode(t, "laptop"), newNode(t, "laptop")
+	built := time.Now()
+	serve := func(node *Node, started time.Time, stop func()) *httptest.Server {
+		server := httptest.NewServer(node.makeWayForNewer(started, stop, node.LocalHandler()))
+		t.Cleanup(server.Close)
+		return server
+	}
+	var current atomic.Pointer[httptest.Server]
+	newerServer := serve(newer, built, func() { t.Error("the newer node stopped") })
+	current.Store(serve(older, built.Add(-time.Hour), func() { current.Store(newerServer) }))
+	command := client.New(func(context.Context) (net.Conn, error) {
+		return net.Dial("tcp", current.Load().Listener.Addr().String())
+	})
+	command.Built = built
+
+	register(t, command, "one", "issue-12")
+
+	if len(older.ownSessions()) != 0 || len(newer.ownSessions()) != 1 {
+		t.Fatalf("the older node has %+v and the newer %+v", older.ownSessions(), newer.ownSessions())
 	}
 }
 

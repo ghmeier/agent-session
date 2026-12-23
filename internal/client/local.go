@@ -24,16 +24,19 @@ func StateDirectory() (string, error) {
 func SocketPath(directory string) string { return filepath.Join(directory, "socket") }
 
 func Local(directory string) *Client {
-	return New(func(ctx context.Context) (net.Conn, error) {
+	client := New(func(ctx context.Context) (net.Conn, error) {
 		var dialer net.Dialer
 		connection, err := dialer.DialContext(ctx, "unix", SocketPath(directory))
 		if err == nil {
 			return connection, nil
 		}
-		if err := startNode(); err != nil {
-			return nil, err
-		}
-		for range 100 {
+		for attempt := range 100 {
+			// A node that is still stopping holds the lock, and one started meanwhile gives up.
+			if attempt%10 == 0 {
+				if err := startNode(); err != nil {
+					return nil, err
+				}
+			}
 			if connection, err = dialer.DialContext(ctx, "unix", SocketPath(directory)); err == nil {
 				return connection, nil
 			}
@@ -41,6 +44,20 @@ func Local(directory string) *Client {
 		}
 		return nil, err
 	})
+	client.Built = ExecutableTime()
+	return client
+}
+
+func ExecutableTime() time.Time {
+	path, err := os.Executable()
+	if err != nil {
+		return time.Time{}
+	}
+	found, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return found.ModTime()
 }
 
 func startNode() error {

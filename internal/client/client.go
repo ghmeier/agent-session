@@ -11,14 +11,24 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
 
 type Dial func(ctx context.Context) (net.Conn, error)
 
+// BuiltHeader tells a node when the program that calls it was built, so that an older node can make way.
+const BuiltHeader = "Ase-Built"
+
+const (
+	replacementTries = 20
+	replacementDelay = 100 * time.Millisecond
+)
+
 type Client struct {
-	http http.Client
+	http  http.Client
+	Built time.Time
 }
 
 func New(dial Dial) *Client {
@@ -100,16 +110,28 @@ func (failure ConnectionError) Error() string {
 }
 func (failure ConnectionError) Unwrap() error { return failure.Err }
 
+func (client *Client) post(ctx context.Context, name string, content []byte) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://node/"+name, bytes.NewReader(content))
+	if err != nil {
+		return nil, err
+	}
+	if !client.Built.IsZero() {
+		request.Header.Set(BuiltHeader, client.Built.Format(time.RFC3339Nano))
+	}
+	return client.http.Do(request)
+}
+
 func (client *Client) call(ctx context.Context, name string, body, result any) error {
 	content, err := json.Marshal(body)
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://node/"+name, bytes.NewReader(content))
-	if err != nil {
-		return err
+	response, err := client.post(ctx, name, content)
+	for tries := 0; err == nil && response.StatusCode == http.StatusUpgradeRequired && tries < replacementTries; tries++ {
+		response.Body.Close()
+		time.Sleep(replacementDelay)
+		response, err = client.post(ctx, name, content)
 	}
-	response, err := client.http.Do(request)
 	if err != nil {
 		var failure *url.Error
 		if errors.As(err, &failure) {
