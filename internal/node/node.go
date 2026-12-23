@@ -32,6 +32,7 @@ const (
 type state struct {
 	Devices   []Device           `json:"devices,omitempty"`
 	Relay     string             `json:"relay,omitempty"`
+	Reusable  string             `json:"reusable_secret,omitempty"`
 	Sessions  []protocol.Session `json:"sessions"`
 	Pending   []protocol.Message `json:"pending"`
 	Delivered []protocol.Message `json:"delivered"`
@@ -43,6 +44,9 @@ type Node struct {
 	network network
 	running func() (process.Table, error)
 	now     func() time.Time
+
+	standingCode string
+	lastJoinTry  time.Time
 
 	lastRequest atomic.Int64
 	joining     atomic.Int64
@@ -447,6 +451,8 @@ func (node *Node) maintain(ctx context.Context) (sessions int, err error) {
 			return nil
 		})
 	}
+	node.forgetTemporaryDevices()
+	node.joinStandingDevice(ctx)
 	node.refreshDevices(ctx)
 	node.forward(ctx)
 	return len(node.ownSessions()), err

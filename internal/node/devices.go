@@ -27,12 +27,21 @@ const (
 	keySize            = 32
 	secretLength       = 16
 	addressLimit       = 16
+
+	joinTimeout       = 10 * time.Second
+	joinRetryInterval = time.Minute
+	firstGreetings    = 5
+	greetingPause     = 100 * time.Millisecond
+	seenPrecision     = time.Minute
+	absentAfter       = 10 * time.Minute
 )
 
 type Device struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	protocol.Route
+	Temporary bool      `json:"temporary,omitempty"`
+	LastSeen  time.Time `json:"last_seen,omitzero"`
 }
 
 type network interface {
@@ -96,7 +105,7 @@ func (node *Node) listDevices() protocol.DeviceList {
 	list := protocol.DeviceList{Name: node.device, Relay: node.state.Relay, Devices: []protocol.Device{}}
 	for _, device := range node.state.Devices {
 		_, reachable := node.remote[device.ID]
-		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: reachable})
+		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: reachable, Temporary: device.Temporary})
 	}
 	return list
 }
@@ -114,6 +123,96 @@ func (node *Node) invite() (protocol.Invitation, error) {
 	node.mutex.Unlock()
 	code, err := encodeInvitation(id, created.secret, node.route())
 	return protocol.Invitation{Code: code}, err
+}
+
+func (node *Node) inviteReusably() (protocol.Invitation, error) {
+	if node.relay() == "" {
+		return protocol.Invitation{}, errors.New("a reusable code needs a relay, because this device's addresses change; set one with ase device relay <url>")
+	}
+	node.joining.Add(1)
+	defer node.joining.Add(-1)
+	id, err := node.startNetwork()
+	if err != nil {
+		return protocol.Invitation{}, err
+	}
+	var secret string
+	if err := node.change(func(state *state) error {
+		if state.Reusable == "" {
+			state.Reusable = rand.Text()[:secretLength]
+		}
+		secret = state.Reusable
+		return nil
+	}); err != nil {
+		return protocol.Invitation{}, err
+	}
+	code, err := encodeInvitation(id, secret, node.route())
+	return protocol.Invitation{Code: code}, err
+}
+
+func (node *Node) revoke() error {
+	return node.change(func(state *state) error {
+		state.Reusable = ""
+		for _, device := range slices.Clone(state.Devices) {
+			if device.Temporary {
+				node.forget(state, device.ID)
+			}
+		}
+		return nil
+	})
+}
+
+func (node *Node) acceptsNewDevices() bool {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	return node.state.Reusable != ""
+}
+
+func (node *Node) forgetTemporaryDevices() {
+	forgotten := func(device Device) bool { return device.Temporary && node.now().Sub(device.LastSeen) > messageLifetime }
+	if !slices.ContainsFunc(node.devices(), forgotten) {
+		return
+	}
+	node.change(func(state *state) error {
+		for _, device := range slices.Clone(state.Devices) {
+			if forgotten(device) {
+				node.forget(state, device.ID)
+			}
+		}
+		return nil
+	})
+}
+
+func (node *Node) joinStandingDevice(ctx context.Context) {
+	if node.standingCode == "" || node.now().Sub(node.lastJoinTry) < joinRetryInterval {
+		return
+	}
+	id, _, _, err := decodeInvitation(node.standingCode)
+	if err != nil {
+		return
+	}
+	if node.isConnected(id) {
+		return
+	}
+	node.lastJoinTry = node.now()
+	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
+	defer cancel()
+	if _, err := node.join(ctx, node.standingCode); err != nil {
+		return
+	}
+	// The other device closes the connection that paired, which can take the first greeting with it.
+	for range firstGreetings {
+		if node.refreshDevices(ctx); node.isConnected(id) {
+			return
+		}
+		time.Sleep(greetingPause)
+	}
+}
+
+func (node *Node) isConnected(id string) bool {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	_, connected := node.remote[id]
+	return connected
 }
 
 // A person may have to read the code from one screen and type it on another, so it holds only what pairing needs.
@@ -195,11 +294,13 @@ func (node *Node) pair(id string, request protocol.PairRequest) (protocol.PairAn
 		open[accepted].usedBy = id
 	}
 	node.invitations = open
+	reusable := node.state.Reusable
 	node.mutex.Unlock()
-	if accepted < 0 {
+	temporary := accepted < 0 && reusable != "" && subtle.ConstantTimeCompare([]byte(reusable), []byte(request.Secret)) == 1
+	if accepted < 0 && !temporary {
 		return protocol.PairAnswer{}, errors.New("the invitation was used or has expired; make a new one with ase device invite")
 	}
-	_, err := node.addDevice(Device{ID: id, Name: request.Name, Route: usable(request.Route)})
+	_, err := node.addDevice(Device{ID: id, Name: request.Name, Route: usable(request.Route), Temporary: temporary, LastSeen: node.now()})
 	return protocol.PairAnswer{Name: node.device}, err
 }
 
@@ -209,6 +310,9 @@ func (node *Node) addDevice(device Device) (name string, err error) {
 		device.Name = "device"
 	}
 	err = node.change(func(state *state) error {
+		if known := state.device(withID(device.ID)); known != nil && !known.Temporary {
+			device.Temporary = false
+		}
 		state.Devices = slices.DeleteFunc(state.Devices, withID(device.ID))
 		wanted := device.Name
 		for number := 2; device.Name == node.device || state.device(withName(device.Name)) != nil; number++ {
@@ -227,13 +331,16 @@ func (node *Node) removeDevice(name string) error {
 		if device == nil {
 			return fmt.Errorf("no paired device is named %s", name)
 		}
-		id := device.ID
-		delete(node.remote, id)
-		state.Devices = slices.DeleteFunc(state.Devices, withID(id))
-		state.Pending = slices.DeleteFunc(state.Pending, func(message protocol.Message) bool { return message.DeviceID == id })
-		node.invitations = slices.DeleteFunc(node.invitations, func(open invitation) bool { return open.usedBy == id })
+		node.forget(state, device.ID)
 		return nil
 	})
+}
+
+func (node *Node) forget(state *state, id string) {
+	delete(node.remote, id)
+	state.Devices = slices.DeleteFunc(state.Devices, withID(id))
+	state.Pending = slices.DeleteFunc(state.Pending, func(message protocol.Message) bool { return message.DeviceID == id })
+	node.invitations = slices.DeleteFunc(node.invitations, func(open invitation) bool { return open.usedBy == id })
 }
 
 func (node *Node) setRelay(relay string) error {
@@ -273,7 +380,7 @@ func (node *Node) keepConnected() error {
 	defer node.connecting.Unlock()
 	node.mutex.Lock()
 	node.invitations = node.openInvitations()
-	needed := len(node.state.Devices) > 0 || len(node.invitations) > 0 || node.joining.Load() > 0
+	needed := len(node.state.Devices) > 0 || len(node.invitations) > 0 || node.state.Reusable != "" || node.joining.Load() > 0
 	relay := node.state.Relay
 	node.mutex.Unlock()
 	if !needed {
@@ -293,6 +400,12 @@ func (node *Node) refreshDevices(ctx context.Context) {
 	route := node.route()
 	var group sync.WaitGroup
 	for _, device := range node.devices() {
+		if device.Temporary && node.now().Sub(device.LastSeen) > absentAfter {
+			node.mutex.Lock()
+			delete(node.remote, device.ID)
+			node.mutex.Unlock()
+			continue
+		}
 		group.Go(func() {
 			status, err := node.peer(device).Greet(ctx, protocol.Greeting{Route: route})
 			node.mutex.Lock()
@@ -320,6 +433,10 @@ func (node *Node) greeted(id string, greeting protocol.Greeting) protocol.Device
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
 	node.learnRoute(id, greeting.Route)
+	if device := node.state.device(withID(id)); device != nil && device.Temporary && node.now().Sub(device.LastSeen) > seenPrecision {
+		device.LastSeen = node.now()
+		node.save()
+	}
 	status := protocol.DeviceStatus{Route: route, Sessions: slices.Clone(node.state.Sessions), Mailboxes: node.ownMailboxes()}
 	for index := range status.Sessions {
 		status.Sessions[index].Directory, status.Sessions[index].ProcessID, status.Sessions[index].ProcessName = "", 0, ""

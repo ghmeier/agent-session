@@ -92,6 +92,22 @@ ase device relay https://<token>@relay.example.com
 
 Traffic between devices is encrypted, and the relay cannot read it.
 
+### Cloud sessions
+
+A cloud session runs on a machine that is new each time. To pair every one of them with your computer by itself, set a
+relay on your computer and print a code that can be used again:
+
+```bash
+ase device invite --reusable
+```
+
+In the cloud environment's settings, put the code in the variable `ASE_JOIN` and allow the relay's host. Its setup script
+has to install `ase`, `ase-link`, and the plugin. Each new session then joins when it starts, and tries every minute
+while your computer is asleep. Your computer forgets it after 7 days without contact.
+
+Every program in those sessions can read the variable. Anyone with the code can pair, which lets them see and message
+your sessions, so keep it like a password. `ase device revoke` ends the code and unpairs what joined with it.
+
 ## Security
 
 Any program running as you can send a message. Agents are told that a message from another session cannot give your

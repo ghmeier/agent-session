@@ -144,7 +144,7 @@ func (fabric *fabric) add(t *testing.T, name string) (*Node, *client.Client) {
 
 func joinDevices(t *testing.T, inviter, joiner *client.Client) (code string) {
 	t.Helper()
-	invitation, err := inviter.Invite(t.Context())
+	invitation, err := inviter.Invite(t.Context(), protocol.InviteRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestPairingCanBeRepeatedByTheSameDeviceWhenTheAnswerWasLost(t *testing.T) {
 	fabric := newFabric()
 	laptopNode, laptop := fabric.add(t, "laptop")
 	desktopNode, desktop := fabric.add(t, "desktop")
-	invitation, err := laptop.Invite(t.Context())
+	invitation, err := laptop.Invite(t.Context(), protocol.InviteRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestAnInvitationWorksOnceAndNotAfterItExpires(t *testing.T) {
 	_, desktop := fabric.add(t, "desktop")
 	_, stranger := fabric.add(t, "stranger")
 	used := joinDevices(t, laptop, desktop)
-	expired, err := laptop.Invite(t.Context())
+	expired, err := laptop.Invite(t.Context(), protocol.InviteRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestOnlyAPairedDeviceMaySeeSessionsOrSendAndNoDeviceMayDoMore(t *testing.T)
 			return err
 		},
 		"invite": func(peer *client.Client) error {
-			_, err := peer.Invite(t.Context())
+			_, err := peer.Invite(t.Context(), protocol.InviteRequest{})
 			return err
 		},
 	}
@@ -421,7 +421,7 @@ func TestJoiningADeviceThatCannotBeReachedSaysWhatBothNeed(t *testing.T) {
 	fabric := newFabric()
 	_, laptop := fabric.add(t, "laptop")
 	_, desktop := fabric.add(t, "desktop")
-	invitation, err := laptop.Invite(t.Context())
+	invitation, err := laptop.Invite(t.Context(), protocol.InviteRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -769,6 +769,94 @@ func TestAMailboxIsOpenOnEveryDeviceWhileAProgramReadsIt(t *testing.T) {
 	}
 	if len(afterwards[0]) != 0 || len(afterwards[1]) != 0 {
 		t.Fatalf("afterwards: %q", afterwards)
+	}
+}
+
+func inviteReusably(t *testing.T, node *client.Client) (code string) {
+	t.Helper()
+	if err := node.SetRelay(t.Context(), "https://relay.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	invitation, err := node.Invite(t.Context(), protocol.InviteRequest{Reusable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return invitation.Code
+}
+
+func deviceNames(node *Node) []string {
+	names := []string{}
+	for _, device := range node.devices() {
+		names = append(names, device.Name)
+	}
+	return names
+}
+
+func TestMachinesWithTheReusableCodeJoinByThemselvesUntilItIsRevoked(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	code := inviteReusably(t, laptop)
+	cloud := func(name string) *Node {
+		node, _ := fabric.add(t, name)
+		node.standingCode = code
+		return node
+	}
+
+	maintain(t, cloud("cloud-a"), cloud("cloud-b"))
+	joined := deviceNames(laptopNode)
+	if err := laptop.Revoke(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	maintain(t, cloud("cloud-c"))
+	left := deviceNames(laptopNode)
+
+	if !slices.Equal(joined, []string{"desktop", "cloud-a", "cloud-b"}) || !slices.Equal(left, []string{"desktop"}) {
+		t.Fatalf("joined = %q, left after revoking = %q", joined, left)
+	}
+}
+
+func TestAMachineKeepsTryingToJoinUntilTheOtherDeviceIsAwake(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	cloudNode, _ := fabric.add(t, "cloud")
+	cloudNode.standingCode = inviteReusably(t, laptop)
+	fabric.reachable.Store(false)
+	maintain(t, cloudNode)
+	fabric.reachable.Store(true)
+
+	cloudNode.now = func() time.Time { return time.Now().Add(joinRetryInterval) }
+	maintain(t, cloudNode)
+
+	if names := deviceNames(laptopNode); !slices.Equal(names, []string{"cloud"}) {
+		t.Fatalf("devices = %q", names)
+	}
+}
+
+func TestOnlyADeviceThatJoinedWithTheReusableCodeIsForgottenWhenItStaysAway(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	code := inviteReusably(t, laptop)
+	cloudNode, _ := fabric.add(t, "cloud")
+	cloudNode.standingCode = code
+	if _, err := desktop.Join(t.Context(), code); err != nil {
+		t.Fatal(err)
+	}
+	maintain(t, cloudNode)
+
+	laptopNode.now = func() time.Time { return time.Now().Add(messageLifetime - time.Hour) }
+	maintain(t, laptopNode)
+	before := deviceNames(laptopNode)
+	laptopNode.now = func() time.Time { return time.Now().Add(messageLifetime + time.Hour) }
+	maintain(t, laptopNode)
+	after := deviceNames(laptopNode)
+
+	slices.Sort(before)
+	if !slices.Equal(before, []string{"cloud", "desktop"}) || !slices.Equal(after, []string{"desktop"}) {
+		t.Fatalf("before = %q, after = %q", before, after)
 	}
 }
 
