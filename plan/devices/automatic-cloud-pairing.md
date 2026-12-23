@@ -1,8 +1,8 @@
 ---
 type: plan
-status: active
+status: completed
 created: 2026-12-23
-next_step: Decide whether cloud sessions should reach each other through the device they paired with.
+next_step: None. Cloud sessions reaching each other is plan/devices/reaching-through-a-shared-device.md.
 updated: 2026-12-23
 ---
 # Automatic pairing for cloud sessions
@@ -35,10 +35,11 @@ included, and message sessions. It gives no access to files or a shell.
 ## Steps
 
 1. The reusable code, revoking it, temporary devices, and joining from `ASE_JOIN`, with tests on two nodes. Done, in #13.
-2. A release, then the setup script on the user's environment, with their approval.
-3. A real new cloud session, started by the user or with their approval.
+2. A release, then the setup script on the user's environment, with their approval. Done, with v0.1.5 (#14 fixed the
+   connector's certificates).
+3. A real new cloud session, started by the user or with their approval. Done: it paired by itself.
 
 ## Risks
 
-- Whether a plugin installed by the setup script is loaded in the first session. Step 3 answers it.
+- Whether a plugin installed by the setup script is loaded in the first session. It is: that session was listed on the Mac.
 - It depends on iroh's public relay until the user runs one.
