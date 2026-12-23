@@ -1,0 +1,36 @@
+name: probe
+
+on:
+  push:
+    branches: [releases-from-github]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-15-intel, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Build the connector
+        run: |
+          brew install zig cargo-zigbuild
+          scripts/build-connector.sh
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean --snapshot
+      - run: |
+          file link-programs/*/ase-link
+          ls -l dist/*.tar.gz
+          tar xzf dist/*_darwin_amd64.tar.gz && ./ase --version; ./ase-link --help </dev/null || true
