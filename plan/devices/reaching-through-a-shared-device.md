@@ -4,7 +4,7 @@ tags: []
 created: 2026-12-23
 updated: 2026-12-23
 status: active
-next_step: Merge of pull request 15, then the output of who and device and the README on the branch reach-through-shared-device, then the pull request.
+next_step: The user reviews, merges, and releases pull request 16. Then step 4, trying it with two real cloud sessions.
 ---
 # Reaching devices through a shared one
 
