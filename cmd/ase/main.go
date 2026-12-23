@@ -29,7 +29,7 @@ var version string
 const usage = `ase, short for agent-session, lets agent sessions on your devices find and message each other.
 
   ase who                       list the sessions
-  ase send <work> [message]     send to the session on a branch, a ticket key, or a session id
+  ase send <work> [message]     send to the session on a branch, ticket key, pull request, or plan
   ase send @<name> [message]    leave a message in a program's mailbox, such as @opr
   ase reply <message> [text]    answer a message
   ase list                      print the sessions as JSON
@@ -173,6 +173,7 @@ func list(ctx context.Context, node *client.Client) error {
 		Status     protocol.Status `json:"status"`
 		LastActive time.Time       `json:"last_active"`
 		LastReply  *protocol.Reply `json:"last_reply,omitempty"`
+		protocol.Mentions
 	}
 	output := struct {
 		Sessions []listed `json:"sessions"`
@@ -185,7 +186,7 @@ func list(ctx context.Context, node *client.Client) error {
 		}
 		output.Sessions = append(output.Sessions, listed{
 			ID: session.ID, Name: name, Repository: session.Repository, Branch: session.Branch,
-			Status: session.Status, LastActive: session.LastActive, LastReply: session.LastReply,
+			Status: session.Status, LastActive: session.LastActive, LastReply: session.LastReply, Mentions: session.Mentions,
 		})
 	}
 	return json.NewEncoder(os.Stdout).Encode(output)

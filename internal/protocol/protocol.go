@@ -28,6 +28,7 @@ type Session struct {
 	LastReply   *Reply    `json:"last_reply,omitempty"`
 	ProcessID   int       `json:"process_id,omitempty"`
 	ProcessName string    `json:"process_name,omitempty"`
+	Mentions
 }
 
 type Sender struct {
