@@ -30,7 +30,7 @@ const usage = `ase, short for agent-session, lets agent sessions on your devices
 
   ase who                       list the sessions
   ase send <work> [message]     send to the session on a branch, ticket key, pull request, or plan
-  ase send @<name> [message]    leave a message in a program's mailbox, such as @opr
+  ase send @<name> [message]    leave a message in a program's mailbox, such as @opr, or @opr@<device>
   ase reply <message> [text]    answer a message
   ase list                      print the sessions as JSON
   ase inbox @<name>             print a mailbox's messages of the last 7 days as JSON

@@ -52,7 +52,7 @@ An idle Claude Code session gets a message right away. An idle Codex session get
 | `ase send <work> [message]` | Sends to the session on a branch, ticket key, pull request, or plan, or to a session id. |
 | `ase reply <message> [text]` | Answers a message. |
 | `ase list` | Prints the sessions as JSON. |
-| `ase send @<name> [message]` | Leaves a message in a program's mailbox. |
+| `ase send @<name> [message]` | Leaves a message in a program's mailbox. `@<name>@<device>` is one on a paired device. |
 | `ase inbox @<name>` | Prints a mailbox's messages of the last 7 days as JSON. |
 | `ase device` | Lists the paired devices. |
 

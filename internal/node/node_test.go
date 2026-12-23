@@ -720,6 +720,27 @@ func TestAnOlderNodeMakesWayForTheOneOfANewerCommand(t *testing.T) {
 	}
 }
 
+func TestAMessageReachesAMailboxOnTheDeviceItNames(t *testing.T) {
+	fabric := newFabric()
+	_, laptop := fabric.add(t, "Laptop.local")
+	_, cloud := fabric.add(t, "cloud")
+	joinDevices(t, laptop, cloud)
+
+	send(t, cloud, protocol.Message{Target: "@opr@laptop", Text: "Dates are in UTC."})
+	_, unknown := cloud.Send(t.Context(), protocol.Message{Target: "@opr@desktop", Text: "Dates are in UTC."})
+
+	there, err := laptop.Inbox(t.Context(), "@opr")
+	if err != nil || len(there) != 1 || there[0].From.Device != "cloud" {
+		t.Fatalf("the laptop's mailbox has %+v, %v", there, err)
+	}
+	if here, err := cloud.Inbox(t.Context(), "@opr"); err != nil || len(here) != 0 {
+		t.Fatalf("the sender's own mailbox has %+v, %v", here, err)
+	}
+	if unknown == nil {
+		t.Fatal("a device that is not paired was accepted")
+	}
+}
+
 func TestTwoDevicesConnectThroughTheRealConnector(t *testing.T) {
 	if _, err := findLinkProgram(); err != nil {
 		t.Skip(err)
