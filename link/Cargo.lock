@@ -102,6 +102,7 @@ dependencies = [
  "percent-encoding",
  "tokio",
  "url",
+ "webpki-root-certs",
 ]
 
 [[package]]

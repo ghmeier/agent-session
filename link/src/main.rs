@@ -29,6 +29,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 use url::Url;
+use webpki_root_certs::TLS_SERVER_ROOT_CERTS;
 
 const PROTOCOL: &[u8] = b"agent-session/1";
 const CONNECT_LIMIT: Duration = Duration::from_secs(15);
@@ -138,7 +139,10 @@ async fn bind(key: SecretKey, relay: Option<RelayConfig>) -> Result<Endpoint> {
         .transport_config(transport)
         .dns_resolver(resolver)
         .proxy_from_env()
-        .ca_tls_config(CaTlsConfig::system())
+        .ca_tls_config(
+            // SSL_CERT_FILE can name a file with only a proxy's certificate.
+            CaTlsConfig::system().with_extra_roots(TLS_SERVER_ROOT_CERTS.iter().cloned()),
+        )
         .portmapper_config(PortmapperConfig::Disabled)
         .bind()
         .await?;
