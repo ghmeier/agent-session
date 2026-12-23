@@ -4,7 +4,7 @@ status: active
 tags: [roadmap]
 created: 2026-12-23
 updated: 2026-12-23
-next_step: Merge the two branches, release v0.1.0, and try the plugin on a real machine.
+next_step: Release v0.1.0 and use the plugin on a real machine.
 ---
 # Sessions that find and message each other
 
@@ -103,13 +103,11 @@ repeated delivery is ignored.
    on `main`. Left: try the Codex hooks with the real program, and use the plugin on a real machine for a few days.
 3. **Serve `opr`.** `agent-session` stays optional there: with it installed `opr` uses it, and without it `opr` works
    as before, so the `claude` and `codex` providers stay. In this order, each useful by itself:
-   1. Messages and answers. Built, on a branch in `ghmeier/operator`. `opr` sends from the mailbox `@opr` and reads the
+   1. Messages and answers. Done, in `ghmeier/operator` #96. `opr` sends from the mailbox `@opr` and reads the
       answers there, and its `reply` tool is left out when `agent-session` is installed.
    2. Status, start, usage limits, and links to documents, where `agent-session` knows more than the providers do.
    3. The live chat (`watch`).
-4. **Your other devices.** Pairing with a key for each device, removal, and a connection on the same network. The node
-   already forwards and holds messages for other nodes; this adds the connection and the trust. Gets its own plan.
-5. **Different networks and cloud sessions**, through iroh and a relay you run.
+4. **Your other devices**, and 5. **different networks**: [[plan/devices/connecting-devices.md]].
 
 ### What `opr` does today that has to survive
 
