@@ -30,7 +30,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}
-          path: link/target/release/agent-session-link
+          path: link/target/release/ase-link
           if-no-files-found: error
   # GitHub is often short of macOS runners, so only a release uses one, for both kinds of Mac.
   darwin:
@@ -49,11 +49,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: darwin_amd64
-          path: link/target/x86_64-apple-darwin/release/agent-session-link
+          path: link/target/x86_64-apple-darwin/release/ase-link
           if-no-files-found: error
       - name: Keep the program for Apple silicon
         uses: actions/upload-artifact@v4
         with:
           name: darwin_arm64
-          path: link/target/aarch64-apple-darwin/release/agent-session-link
+          path: link/target/aarch64-apple-darwin/release/ase-link
           if-no-files-found: error

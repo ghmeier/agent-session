@@ -160,7 +160,7 @@ func (node *Node) pair(id string, request protocol.PairRequest) (protocol.PairAn
 	node.invitations = open
 	node.mutex.Unlock()
 	if accepted < 0 {
-		return protocol.PairAnswer{}, errors.New("the invitation was used or has expired; make a new one with agent-session device invite")
+		return protocol.PairAnswer{}, errors.New("the invitation was used or has expired; make a new one with ase device invite")
 	}
 	if request.Relay != "" && validateRelay(request.Relay) != nil {
 		request.Relay = ""

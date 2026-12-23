@@ -26,21 +26,21 @@ import (
 
 var version string
 
-const usage = `agent-session lets agent sessions on your devices find and message each other.
+const usage = `ase, short for agent-session, lets agent sessions on your devices find and message each other.
 
-  agent-session who                       list the sessions
-  agent-session send <work> [message]     send to the session on a branch, a ticket key, or a session id
-  agent-session send @<name> [message]    leave a message in a program's mailbox, such as @opr
-  agent-session reply <message> [text]    answer a message
-  agent-session list                      print the sessions as JSON
-  agent-session inbox @<name>             print a mailbox's messages of the last 7 days as JSON
-  agent-session device                    list the devices paired with this one
-  agent-session device invite             print a code that pairs another device, once, within 10 minutes
-  agent-session device join <code>        pair with the device that printed the code
-  agent-session device remove <name>      stop trusting a device
-  agent-session device relay <url|off>    set the relay that connects devices on different networks
-  agent-session hook <claude|codex>       handle an agent's hook; the plugin runs this
-  agent-session node                      serve this device's sessions; starts by itself
+  ase who                       list the sessions
+  ase send <work> [message]     send to the session on a branch, a ticket key, or a session id
+  ase send @<name> [message]    leave a message in a program's mailbox, such as @opr
+  ase reply <message> [text]    answer a message
+  ase list                      print the sessions as JSON
+  ase inbox @<name>             print a mailbox's messages of the last 7 days as JSON
+  ase device                    list the devices paired with this one
+  ase device invite             print a code that pairs another device, once, within 10 minutes
+  ase device join <code>        pair with the device that printed the code
+  ase device remove <name>      stop trusting a device
+  ase device relay <url|off>    set the relay that connects devices on different networks
+  ase hook <claude|codex>       handle an agent's hook; the plugin runs this
+  ase node                      serve this device's sessions; starts by itself
 
 A message that is not on the command line is read from standard input. A program sends with
 --from @<name> before the work, and answers then arrive in its mailbox.`
@@ -52,7 +52,7 @@ const outsideSender = "outside any agent session: the user, or a program they ru
 func main() {
 	code, err := run(os.Args[1:])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "agent-session:", err)
+		fmt.Fprintln(os.Stderr, "ase:", err)
 	}
 	os.Exit(code)
 }
@@ -90,7 +90,7 @@ func run(arguments []string) (int, error) {
 	case "node":
 		err = nodeserver.Serve(directory)
 	default:
-		err = fmt.Errorf("there is no command %q; run agent-session help", command)
+		err = fmt.Errorf("there is no command %q; run ase help", command)
 	}
 	if err != nil {
 		return 1, err
@@ -281,7 +281,7 @@ func device(ctx context.Context, node *client.Client, arguments []string) error 
 		if err != nil {
 			return err
 		}
-		fmt.Printf("On the other device, within 10 minutes, run:\n\n  agent-session device join %s\n\nIt can then see and message the sessions here, and the other way around.\n", invitation.Code)
+		fmt.Printf("On the other device, within 10 minutes, run:\n\n  ase device join %s\n\nIt can then see and message the sessions here, and the other way around.\n", invitation.Code)
 		return nil
 	case len(arguments) == 2 && arguments[0] == "join":
 		joined, err := node.Join(ctx, arguments[1])

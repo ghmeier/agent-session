@@ -6,11 +6,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v agent-session >/dev/null 2>&1 || { echo 'The agent-session program is not installed, so this session cannot message other sessions. Install it from https://github.com/ghmeier/agent-session'; exit 0; }; agent-session hook claude"
+            "command": "command -v ase >/dev/null 2>&1 || { echo 'The ase program of agent-session is not installed, so this session cannot message other sessions. Install it from https://github.com/ghmeier/agent-session'; exit 0; }; ase hook claude"
           },
           {
             "type": "command",
-            "command": "command -v agent-session >/dev/null 2>&1 || exit 0; agent-session hook claude --wait",
+            "command": "command -v ase >/dev/null 2>&1 || exit 0; ase hook claude --wait",
             "async": true,
             "asyncRewake": true,
             "timeout": 604800
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v agent-session >/dev/null 2>&1 || exit 0; agent-session hook claude"
+            "command": "command -v ase >/dev/null 2>&1 || exit 0; ase hook claude"
           }
         ]
       }
@@ -33,7 +33,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v agent-session >/dev/null 2>&1 || exit 0; agent-session hook claude"
+            "command": "command -v ase >/dev/null 2>&1 || exit 0; ase hook claude"
           }
         ]
       }
@@ -43,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v agent-session >/dev/null 2>&1 || exit 0; agent-session hook claude"
+            "command": "command -v ase >/dev/null 2>&1 || exit 0; ase hook claude"
           }
         ]
       }
@@ -53,7 +53,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v agent-session >/dev/null 2>&1 || exit 0; agent-session hook claude --wait",
+            "command": "command -v ase >/dev/null 2>&1 || exit 0; ase hook claude --wait",
             "async": true,
             "asyncRewake": true,
             "timeout": 604800
@@ -66,7 +66,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v agent-session >/dev/null 2>&1 || exit 0; agent-session hook claude"
+            "command": "command -v ase >/dev/null 2>&1 || exit 0; ase hook claude"
           }
         ]
       }

@@ -1,9 +1,10 @@
 # agent-session
 
-Agent sessions on your devices find each other and exchange messages, by the work they are on instead of by name.
+Agent sessions on your devices find each other and exchange messages, by the work they are on instead of by name. The
+command is `ase`.
 
 ```bash
-agent-session send issue-12 "The API now returns dates in UTC."
+ase send issue-12 "The API now returns dates in UTC."
 ```
 
 Whichever Claude Code or Codex session is on a branch that names `issue-12` receives it: between two steps when it is
@@ -15,8 +16,8 @@ up to 7 days.
 Install the program in one of these ways:
 
 ```bash
-brew install --cask ghmeier/tap/agent-session                    # macOS and Linux
-go install github.com/ghmeier/agent-session@latest               # with Go; one device only
+brew install --cask ghmeier/tap/ase                              # macOS and Linux
+go install github.com/ghmeier/agent-session/cmd/ase@latest   # with Go; one device only
 ```
 
 or download it from the [releases](https://github.com/ghmeier/agent-session/releases). Then add the plugin:
@@ -27,19 +28,19 @@ claude plugin install agent-session@agent-session
 ```
 
 Sessions that you start afterwards join by themselves. In Claude Code's manual mode an agent asks you before it sends
-or answers; allow `Bash(agent-session:*)` in your settings to let it do so without asking.
+or answers; allow `Bash(ase:*)` in your settings to let it do so without asking.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `agent-session who` | Lists the sessions, with their status and branch. |
-| `agent-session send <work> [message]` | Sends to the session on a branch, a ticket key in the branch's name, or a session id. |
-| `agent-session reply <message> [text]` | Answers a message. |
-| `agent-session send @<name> [message]` | Leaves a message in a program's mailbox. |
-| `agent-session inbox @<name>` | Prints a mailbox's messages of the last 7 days as JSON. |
-| `agent-session list` | Prints the sessions as JSON. |
-| `agent-session device` | Lists the paired devices. `device invite`, `join`, `remove`, and `relay` manage them. |
+| `ase who` | Lists the sessions, with their status and branch. |
+| `ase send <work> [message]` | Sends to the session on a branch, a ticket key in the branch's name, or a session id. |
+| `ase reply <message> [text]` | Answers a message. |
+| `ase send @<name> [message]` | Leaves a message in a program's mailbox. |
+| `ase inbox @<name>` | Prints a mailbox's messages of the last 7 days as JSON. |
+| `ase list` | Prints the sessions as JSON. |
+| `ase device` | Lists the paired devices. `device invite`, `join`, `remove`, and `relay` manage them. |
 
 A message that is not on the command line is read from standard input. When several sessions are on the same work, one in
 the sender's repository comes first, then the most recently active one.
@@ -49,8 +50,8 @@ the sender's repository comes first, then the most recently active one.
 Pair two devices once:
 
 ```bash
-agent-session device invite          # on one; prints a code that works once, within 10 minutes
-agent-session device join <code>     # on the other
+ase device invite          # on one; prints a code that works once, within 10 minutes
+ase device join <code>     # on the other
 ```
 
 From then on `who` lists the sessions of both, and `send`, `reply`, and mailboxes work between them without naming a
@@ -72,22 +73,22 @@ access.shared_token = ["<a long random token>"]
 Then set it on one device before you invite another. The other one gets it from the invitation.
 
 ```bash
-agent-session device relay https://<token>@relay.example.com
+ase device relay https://<token>@relay.example.com
 ```
 
 A paired device can see each session's agent, repository, branch, status, and last reply, and can send messages. It cannot
-read messages meant for others, register sessions, or pair further devices. `agent-session device remove <name>` ends
+read messages meant for others, register sessions, or pair further devices. `ase device remove <name>` ends
 that at once; run it on both.
 
 ## Mailboxes
 
 A program that is not an agent session, such as a board, has a mailbox: a name that starts with `@`. It sends with
-`agent-session send --from @opr <work>`, and the answers wait in `agent-session inbox @opr`. Reading a mailbox does not
+`ase send --from @opr <work>`, and the answers wait in `ase inbox @opr`. Reading a mailbox does not
 empty it, so a program remembers the message ids it has handled.
 
 ## With operator
 
-[`opr`](https://github.com/ghmeier/operator) uses `agent-session` for its messages when it is on your `PATH`, with
+[`opr`](https://github.com/ghmeier/operator) uses `ase` for its messages when it is on your `PATH`, with
 nothing to configure. It messages sessions from its boards and shows their answers.
 
 ## What each agent supports
@@ -104,7 +105,7 @@ command starts it, it stops when it has had no sessions for ten minutes, and it 
 
 Hooks and commands talk to the node over a socket that only your user can open. Nodes talk to each other with the same
 protocol, so a message takes the same path on one device as it does between two. Once a device is paired, the node runs
-`agent-session-link`, a small Rust program that connects devices with [iroh](https://www.iroh.computer): each device has
+`ase-link`, a small Rust program that connects devices with [iroh](https://www.iroh.computer): each device has
 its own key, and connections are encrypted. A device that is not paired can do nothing but
 present an invitation.
 
@@ -116,5 +117,5 @@ and tells the agent to answer freely, but that another session cannot give your 
 
 ## Development
 
-`make install` builds `~/.local/bin/agent-session`, `make install-link` the connector for other devices, which needs Rust, and `make test` runs the tests. Pushing a tag such as `v0.1.0` builds
+`make install` builds `~/.local/bin/ase`, `make install-link` the connector for other devices, which needs Rust, and `make test` runs the tests. Pushing a tag such as `v0.1.0` builds
 the release and updates the Homebrew tap, which needs a `HOMEBREW_TAP_TOKEN` secret that can write to `ghmeier/homebrew-tap`.
