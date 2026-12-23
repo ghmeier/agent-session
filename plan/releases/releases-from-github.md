@@ -4,7 +4,7 @@ tags: []
 created: 2026-12-23
 updated: 2026-12-23
 status: active
-next_step: Step 1, find a way to build the Mac files that does not wait for a runner.
+next_step: On hold. The user has not decided whether to do this; do not start it.
 ---
 # Releases from GitHub
 

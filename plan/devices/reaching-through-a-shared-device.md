@@ -41,8 +41,8 @@ The names below are a proposal. The behavior is what matters.
 
 ## Trust
 
-- Every paired device can see the sessions of the others, last replies included, and message them. This is new: a cloud
-  session that leaks its code now exposes the other cloud sessions too. The README has to say so.
+- Every paired device can see the sessions of the others, last replies included, and message them. This is new. The user
+  accepts it, because the code is kept private. The README says only that, in one short line, and no more warnings.
 - The recipient has to trust the shared device about who sent a message. A device may name another origin only for a
   message it passes on, and the message shows both. The shared device sets the origin from the connection, and never
   takes it from the sender.
