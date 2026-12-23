@@ -11,6 +11,8 @@ permissions:
 jobs:
   link:
     uses: ./.github/workflows/link.yml
+    with:
+      darwin: true
   release:
     needs: link
     runs-on: ubuntu-latest

@@ -11,10 +11,7 @@ permissions:
 
 jobs:
   test:
-    strategy:
-      matrix:
-        runner: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -34,14 +31,7 @@ jobs:
     uses: ./.github/workflows/link.yml
   connect:
     needs: link
-    strategy:
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            platform: linux_amd64
-          - runner: macos-latest
-            platform: darwin_arm64
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-latest
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -59,7 +49,7 @@ jobs:
       - name: Get the connector
         uses: actions/download-artifact@v4
         with:
-          name: ${{ matrix.platform }}
+          name: linux_amd64
           path: link-programs
       - name: Connect two devices through it
         run: |

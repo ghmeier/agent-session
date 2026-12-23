@@ -2,6 +2,10 @@ name: link
 
 on:
   workflow_call:
+    inputs:
+      darwin:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,8 +32,9 @@ jobs:
           name: ${{ matrix.platform }}
           path: link/target/release/agent-session-link
           if-no-files-found: error
-  # GitHub is often short of macOS runners, so one builds for both kinds of Mac.
+  # GitHub is often short of macOS runners, so only a release uses one, for both kinds of Mac.
   darwin:
+    if: inputs.darwin
     runs-on: macos-latest
     steps:
       - name: Check out the repository
