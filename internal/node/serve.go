@@ -56,20 +56,32 @@ func Serve(directory string) error {
 	}
 	defer node.network.Stop()
 	defer peers.Close()
-	local := node.LocalHandler()
-	server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		node.lastRequest.Store(time.Now().UnixNano())
-		local.ServeHTTP(writer, request)
-	})}
-	go node.maintainUntilUnneeded(server)
+	started := client.ExecutableTime()
+	server := &http.Server{}
+	server.Handler = node.makeWayForNewer(started, func() { server.Close() }, node.LocalHandler())
+	go node.maintainUntilUnneeded(server, started)
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
 }
 
-func (node *Node) maintainUntilUnneeded(server *http.Server) {
-	started, lastUsed := executableTime(), time.Now()
+func (node *Node) makeWayForNewer(started time.Time, stop func(), local http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		built, err := time.Parse(time.RFC3339Nano, request.Header.Get(client.BuiltHeader))
+		if err == nil && built.After(started) {
+			writer.WriteHeader(http.StatusUpgradeRequired)
+			http.NewResponseController(writer).Flush()
+			go stop()
+			return
+		}
+		node.lastRequest.Store(time.Now().UnixNano())
+		local.ServeHTTP(writer, request)
+	})
+}
+
+func (node *Node) maintainUntilUnneeded(server *http.Server, started time.Time) {
+	lastUsed := time.Now()
 	for range time.Tick(maintenanceInterval) {
 		node.keepConnected()
 		sessions, _ := node.maintain(context.Background())
@@ -80,22 +92,10 @@ func (node *Node) maintainUntilUnneeded(server *http.Server) {
 			lastUsed = time.Now()
 		}
 		// A new version was installed. The next client starts it, and waiting hooks connect again.
-		replaced := !executableTime().Equal(started)
+		replaced := !client.ExecutableTime().Equal(started)
 		if replaced || time.Since(lastUsed) > lifetimeWhenUnused {
 			server.Close()
 			return
 		}
 	}
-}
-
-func executableTime() time.Time {
-	path, err := os.Executable()
-	if err != nil {
-		return time.Time{}
-	}
-	found, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}
-	}
-	return found.ModTime()
 }

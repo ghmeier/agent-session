@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
-	"encoding/json"
+	"encoding/base32"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -24,6 +24,8 @@ import (
 const (
 	invitationLifetime = 10 * time.Minute
 	nameLimit          = 40
+	keySize            = 32
+	secretLength       = 16
 	addressLimit       = 16
 )
 
@@ -40,11 +42,10 @@ type network interface {
 	Dial(ctx context.Context, device string, route protocol.Route) (net.Conn, error)
 }
 
-type invitationCode struct {
-	ID     string `json:"id"`
-	Secret string `json:"secret"`
-	protocol.Route
-}
+var (
+	codeEncoding       = base32.StdEncoding.WithPadding(base32.NoPadding)
+	errNotAnInvitation = errors.New("that is not an invitation; copy the whole code that the other device printed, and use the same version of ase on both")
+)
 
 type invitation struct {
 	secret  string
@@ -107,12 +108,44 @@ func (node *Node) invite() (protocol.Invitation, error) {
 	if err != nil {
 		return protocol.Invitation{}, err
 	}
-	created := invitation{secret: rand.Text(), expires: node.now().Add(invitationLifetime)}
+	created := invitation{secret: rand.Text()[:secretLength], expires: node.now().Add(invitationLifetime)}
 	node.mutex.Lock()
 	node.invitations = append(node.openInvitations(), created)
 	node.mutex.Unlock()
-	code, err := json.Marshal(invitationCode{ID: id, Secret: created.secret, Route: node.route()})
-	return protocol.Invitation{Code: base64.RawURLEncoding.EncodeToString(code)}, err
+	code, err := encodeInvitation(id, created.secret, node.route())
+	return protocol.Invitation{Code: code}, err
+}
+
+// A person may have to read the code from one screen and type it on another, so it holds only what pairing needs.
+func encodeInvitation(id, secret string, route protocol.Route) (string, error) {
+	key, err := hex.DecodeString(id)
+	if err != nil {
+		return "", err
+	}
+	places := []string{route.Relay}
+	if route.Relay == "" {
+		places = slices.DeleteFunc(slices.Clone(route.Addresses), func(address string) bool { return strings.HasPrefix(address, "[") })
+	}
+	return codeEncoding.EncodeToString(key) + secret + "@" + strings.Join(places, ","), nil
+}
+
+func decodeInvitation(code string) (id, secret string, route protocol.Route, err error) {
+	device, places, _ := strings.Cut(strings.TrimSpace(code), "@")
+	device = strings.ToUpper(device)
+	keyLength := codeEncoding.EncodedLen(keySize)
+	if len(device) != keyLength+secretLength {
+		return "", "", route, errNotAnInvitation
+	}
+	key, err := codeEncoding.DecodeString(device[:keyLength])
+	if err != nil {
+		return "", "", route, errNotAnInvitation
+	}
+	if strings.Contains(places, "://") {
+		route.Relay = places
+	} else {
+		route.Addresses = strings.Split(places, ",")
+	}
+	return hex.EncodeToString(key), device[keyLength:], usable(route), nil
 }
 
 func (node *Node) openInvitations() []invitation {
@@ -120,12 +153,10 @@ func (node *Node) openInvitations() []invitation {
 }
 
 func (node *Node) join(ctx context.Context, code string) (protocol.Device, error) {
-	var invited invitationCode
-	content, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(code))
-	if err != nil || json.Unmarshal(content, &invited) != nil || !deviceID.MatchString(invited.ID) {
-		return protocol.Device{}, errors.New("that is not an invitation; copy the whole code that the other device printed")
+	id, secret, route, err := decodeInvitation(code)
+	if err != nil {
+		return protocol.Device{}, err
 	}
-	route := usable(invited.Route)
 	node.joining.Add(1)
 	defer node.joining.Add(-1)
 	if node.relay() == "" && route.Relay != "" {
@@ -137,11 +168,11 @@ func (node *Node) join(ctx context.Context, code string) (protocol.Device, error
 	if err != nil {
 		return protocol.Device{}, err
 	}
-	if ownID == invited.ID {
+	if ownID == id {
 		return protocol.Device{}, errors.New("this invitation is from this device; run join on the other one")
 	}
-	inviter := Device{ID: invited.ID, Route: route}
-	answer, err := node.peer(inviter).Pair(ctx, protocol.PairRequest{Secret: invited.Secret, Name: node.device, Route: node.route()})
+	inviter := Device{ID: id, Route: route}
+	answer, err := node.peer(inviter).Pair(ctx, protocol.PairRequest{Secret: secret, Name: node.device, Route: node.route()})
 	var unreachable client.ConnectionError
 	if errors.As(err, &unreachable) {
 		return protocol.Device{}, fmt.Errorf("the other device could not be reached; both need to be awake, and on the same network or on a relay that both can use (%w)", unreachable.Err)
