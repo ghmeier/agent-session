@@ -31,6 +31,7 @@ type Session struct {
 
 type Sender struct {
 	Session     string `json:"session,omitempty"`
+	Mailbox     string `json:"mailbox,omitempty"`
 	Device      string `json:"device,omitempty"`
 	Description string `json:"description"`
 }
@@ -43,6 +44,10 @@ type Message struct {
 	InReplyTo  string    `json:"in_reply_to,omitempty"`
 	Text       string    `json:"text"`
 	SentAt     time.Time `json:"sent_at"`
+}
+
+type InboxRequest struct {
+	Mailbox string `json:"mailbox"`
 }
 
 type EndRequest struct {

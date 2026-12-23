@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -22,18 +23,21 @@ import (
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
 
-var version = "development"
+var version string
 
 const usage = `agent-session lets agent sessions on this machine find and message each other.
 
   agent-session who                       list the sessions
   agent-session send <work> [message]     send to the session on a branch, a ticket key, or a session id
+  agent-session send @<name> [message]    leave a message in a program's mailbox, such as @opr
   agent-session reply <message> [text]    answer a message
   agent-session list                      print the sessions as JSON
+  agent-session inbox @<name>             print a mailbox's messages of the last 7 days as JSON
   agent-session hook <claude|codex>       handle an agent's hook; the plugin runs this
   agent-session node                      serve this device's sessions; starts by itself
 
-A message that is not on the command line is read from standard input.`
+A message that is not on the command line is read from standard input. A program sends with
+--from @<name> before the work, and answers then arrive in its mailbox.`
 
 const hookTimeout = 10 * time.Second
 
@@ -53,7 +57,7 @@ func run(arguments []string) (int, error) {
 		return 0, nil
 	}
 	if arguments[0] == "--version" {
-		fmt.Println(version)
+		fmt.Println(currentVersion())
 		return 0, nil
 	}
 	directory, err := client.StateDirectory()
@@ -69,6 +73,8 @@ func run(arguments []string) (int, error) {
 		err = list(ctx, node)
 	case "send":
 		err = send(ctx, node, rest)
+	case "inbox":
+		err = inbox(ctx, node, rest)
 	case "reply":
 		err = reply(ctx, node, rest)
 	case "hook":
@@ -82,6 +88,16 @@ func run(arguments []string) (int, error) {
 		return 1, err
 	}
 	return 0, nil
+}
+
+func currentVersion() string {
+	if version != "" {
+		return version
+	}
+	if build, found := debug.ReadBuildInfo(); found {
+		return build.Main.Version
+	}
+	return "unknown"
 }
 
 func runHook(ctx context.Context, node *client.Client, arguments []string) (int, error) {
@@ -164,7 +180,25 @@ func list(ctx context.Context, node *client.Client) error {
 
 var sessionID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 
+func inbox(ctx context.Context, node *client.Client, arguments []string) error {
+	if len(arguments) != 1 || !protocol.IsMailbox(arguments[0]) {
+		return errors.New("inbox needs one mailbox, such as @opr")
+	}
+	messages, err := node.Inbox(ctx, arguments[0])
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"messages": messages})
+}
+
 func send(ctx context.Context, node *client.Client, arguments []string) error {
+	mailbox := ""
+	if len(arguments) > 0 && arguments[0] == "--from" {
+		if len(arguments) < 2 || !protocol.IsMailbox(arguments[1]) {
+			return errors.New("--from needs a mailbox, such as @opr")
+		}
+		mailbox, arguments = arguments[1], arguments[2:]
+	}
 	if len(arguments) == 0 {
 		return errors.New("send needs the work or the session to send to")
 	}
@@ -184,11 +218,19 @@ func send(ctx context.Context, node *client.Client, arguments []string) error {
 	if err != nil {
 		return err
 	}
+	from := sender(sessions)
+	if mailbox != "" {
+		from = protocol.Sender{Mailbox: mailbox, Description: mailbox + ", a program the user runs"}
+	}
 	result, err := node.Send(ctx, protocol.Message{
-		Target: target, Repository: checkout.At(directory).Repository, From: sender(sessions), Text: text,
+		Target: target, Repository: checkout.At(directory).Repository, From: from, Text: text,
 	})
 	if err != nil {
 		return err
+	}
+	if protocol.IsMailbox(target) {
+		fmt.Printf("Left in the mailbox %s.\n", target)
+		return nil
 	}
 	if result.Recipient == nil {
 		fmt.Printf("No session is on %s. The next one on it gets the message, within 7 days.\n", target)

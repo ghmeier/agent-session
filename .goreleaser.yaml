@@ -1,0 +1,57 @@
+version: 2
+
+project_name: agent-session
+
+before:
+  hooks:
+    - go vet ./...
+    - go test ./...
+
+builds:
+  - binary: agent-session
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+
+homebrew_casks:
+  - name: agent-session
+    binaries:
+      - agent-session
+    homepage: https://github.com/ghmeier/agent-session
+    description: Lets coding agent sessions find and message each other
+    repository:
+      owner: ghmeier
+      name: homebrew-tap
+      branch: main
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    # The binary is not signed or notarized, so macOS would refuse to run a quarantined
+    # download. Homebrew has already verified the archive's checksum by this point.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/agent-session"]
+          end

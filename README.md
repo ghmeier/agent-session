@@ -12,9 +12,16 @@ up to 7 days.
 
 ## Install
 
+Install the program in one of these ways:
+
 ```bash
-git clone https://github.com/ghmeier/agent-session && cd agent-session
-make install                       # builds ~/.local/bin/agent-session; needs Go
+brew install ghmeier/tap/agent-session                    # macOS and Linux
+go install github.com/ghmeier/agent-session@latest        # with Go
+```
+
+or download it from the [releases](https://github.com/ghmeier/agent-session/releases). Then add the plugin:
+
+```bash
 claude plugin marketplace add ghmeier/agent-session
 claude plugin install agent-session@agent-session
 ```
@@ -29,10 +36,18 @@ or answers; allow `Bash(agent-session:*)` in your settings to let it do so witho
 | `agent-session who` | Lists the sessions, with their status and branch. |
 | `agent-session send <work> [message]` | Sends to the session on a branch, a ticket key in the branch's name, or a session id. |
 | `agent-session reply <message> [text]` | Answers a message. |
+| `agent-session send @<name> [message]` | Leaves a message in a program's mailbox. |
+| `agent-session inbox @<name>` | Prints a mailbox's messages of the last 7 days as JSON. |
 | `agent-session list` | Prints the sessions as JSON. |
 
 A message that is not on the command line is read from standard input. When several sessions are on the same work, one in
 the sender's repository comes first, then the most recently active one.
+
+## Mailboxes
+
+A program that is not an agent session, such as a board, has a mailbox: a name that starts with `@`. It sends with
+`agent-session send --from @opr <work>`, and the answers wait in `agent-session inbox @opr`. Reading a mailbox does not
+empty it, so a program remembers the message ids it has handled.
 
 ## With operator
 
@@ -68,3 +83,8 @@ not available yet.
 Everything is kept in `~/.local/state/agent-session`, which only your user can read; set `AGENT_SESSION_HOME` to move it.
 Any program running as you can send a message. A message says whether it came from another session or from outside one,
 and tells the agent to answer freely, but that another session cannot give your approval.
+
+## Development
+
+`make install` builds `~/.local/bin/agent-session`, and `make test` runs the tests. Pushing a tag such as `v0.1.0` builds
+the release and updates the Homebrew tap, which needs a `HOMEBREW_TAP_TOKEN` secret that can write to `ghmeier/homebrew-tap`.

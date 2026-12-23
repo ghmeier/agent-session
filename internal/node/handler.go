@@ -24,6 +24,9 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "receive", func(ctx context.Context, request protocol.ReceiveRequest) ([]protocol.Message, error) {
 		return node.receive(ctx, request.Session, request.Wait)
 	})
+	handle(mux, "inbox", func(_ context.Context, request protocol.InboxRequest) ([]protocol.Message, error) {
+		return node.inbox(request.Mailbox), nil
+	})
 	handle(mux, "send", node.send)
 	handle(mux, "reply", func(ctx context.Context, reply protocol.ReplyRequest) (nothing, error) {
 		return nothing{}, node.reply(ctx, reply)
