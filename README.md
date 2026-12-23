@@ -27,6 +27,20 @@ claude plugin marketplace add ghmeier/agent-session
 claude plugin install agent-session@agent-session
 ```
 
+or, for Codex:
+
+```bash
+codex plugin marketplace add ghmeier/agent-session
+codex plugin add agent-session@agent-session
+```
+
+Codex asks you to review the plugin's hooks before it runs them. Its sandbox also keeps `ase` from reaching the other
+sessions, so allow the command in `~/.codex/rules/default.rules`:
+
+```python
+prefix_rule(pattern=["ase"], decision="allow")
+```
+
 Sessions that you start afterwards join by themselves. In Claude Code's manual mode an agent asks you before it sends
 or answers; allow `Bash(ase:*)` in your settings to let it do so without asking.
 
@@ -100,7 +114,7 @@ nothing to configure. It messages sessions from its boards and shows their answe
 
 | | Claude Code | Codex |
 | --- | --- | --- |
-| Between steps, and before it stops | yes | built, not yet tried with the real program |
+| Between steps, and before it stops | yes | yes |
 | While idle | yes | no; the message arrives with your next prompt |
 
 ## How it works
@@ -122,5 +136,13 @@ and tells the agent to answer freely, but that another session cannot give your 
 
 ## Development
 
-`make install` builds `~/.local/bin/ase`, `make install-link` the connector for other devices, which needs Rust, and `make test` runs the tests. Pushing a tag such as `v0.1.0` builds
-the release and updates the Homebrew tap, which needs a `HOMEBREW_TAP_TOKEN` secret that can write to `ghmeier/homebrew-tap`.
+`make install` builds `~/.local/bin/ase`, `make install-link` the connector for other devices, which needs Rust, and `make test` runs the tests.
+
+To release, on a Mac with Rust from [rustup](https://rustup.rs) and `gh` logged in to an account that can write to
+`ghmeier/homebrew-tap`:
+
+```bash
+brew install goreleaser zig cargo-zigbuild
+git tag v0.2.0 && git push origin v0.2.0
+make release        # builds for every platform, publishes to GitHub, and updates the Homebrew tap
+```
