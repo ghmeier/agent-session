@@ -12,8 +12,7 @@ import (
 
 type sharedDevice struct {
 	protocol.SharedDevice
-	through   string
-	throughID string
+	through string
 }
 
 func (node *Node) devicesToShareWith(id string) []protocol.SharedDevice {
@@ -60,7 +59,7 @@ func (node *Node) sharedDevices() []sharedDevice {
 				session := &shared.Sessions[index]
 				session.Device, session.DeviceID, session.Through = shared.Name, shared.ID, paired.Name
 			}
-			devices = append(devices, sharedDevice{SharedDevice: shared, through: paired.Name, throughID: paired.ID})
+			devices = append(devices, sharedDevice{SharedDevice: shared, through: paired.Name})
 		}
 	}
 	return devices
@@ -70,13 +69,33 @@ func (node *Node) mayComeThroughAnother(id string) bool {
 	return deviceID.MatchString(id) && id != node.id && node.state.device(withID(id)) == nil && !slices.Contains(node.state.Removed, id)
 }
 
-func (node *Node) sharedBy(id string) (throughID string) {
-	for _, device := range node.sharedDevices() {
-		if device.ID == id {
-			return device.throughID
+// Discovery shows a shared device once, but we can reach it through any
+// active peer advertising that ID. A reply's original route can also queue
+// messages while the destination is asleep if no live route is known.
+func (node *Node) sharedRoute(id, preferred string, tried map[string]bool) *Device {
+	if !node.mayComeThroughAnother(id) {
+		return nil
+	}
+	advertises := func(peer string) bool {
+		return slices.ContainsFunc(node.remote[peer].Shared, func(d protocol.SharedDevice) bool { return d.ID == id })
+	}
+	var fallback *Device
+	if !tried[preferred] {
+		if peer := node.active(preferred); peer != nil && !peer.Temporary {
+			if advertises(preferred) {
+				return peer
+			}
+			fallback = peer
 		}
 	}
-	return ""
+	for _, peer := range node.state.Devices {
+		if !peer.Temporary && !tried[peer.ID] && advertises(peer.ID) {
+			if active := node.active(peer.ID); active != nil {
+				return active
+			}
+		}
+	}
+	return fallback
 }
 
 func (node *Node) sharedNameOf(id string) (name string, shared bool) {

@@ -4,7 +4,7 @@
 
 Configure each cloud environment once. Its sessions can start with every personal device
 asleep, join automatically when any configured hub wakes, and use the existing messaging,
-discovery and reply behavior. A session may collaborate but cannot authorize new members.
+discovery and reply behavior. Cloud membership conveys no authority to enroll new devices.
 The transport relay still only provides connectivity.
 
 ## Delivery order and acceptance criteria
@@ -12,7 +12,7 @@ The transport relay still only provides connectivity.
 1. **Separate setup from runtime.** Create a named credential once on a personal hub.
    Return its signing seed only once and persist only its public verifier on the hub.
    Trusted, per-instance setup creates a fresh iroh identity and signs a short-lived
-   proof for that exact identity. Setup works offline. No seed in runtime state, logs,
+   proof for that exact identity. Setup works offline. No enrollment seed in runtime state, logs,
    arguments or peer messages. Reject pre-existing identities and malformed setup data.
 2. **Enforce admission on the hub.** Match the proof to the authenticated iroh peer,
    environment and allowed hub. Check a fixed 24-hour deadline on admission and use.
@@ -59,21 +59,17 @@ Add provider-backed renewal only where it can independently verify continued aut
 Evaluate a maximum age for disconnected hub policy, trading offline availability for a
 tighter revocation bound. Keep optional Tailscale transport separate from enrollment.
 
-## Implementation status
+## Rollout checklist
 
-The local `cloud-enrollment` branch implements steps 1–4 and the local checks in step 5.
-It leaves the legacy flow available for migration. A named invitation uses `ASE_ENROLL`
-and a fixed 24-hour proof. The signing seed is printed only at issuance. Initial
-synchronization requires the issuing hub and each other hub to be online together.
-The event list retains 128 records and samples refused enrollments once per minute.
-
-Local verification used Go 1.26.6, the published Linux amd64 `ase-link` 0.2.2 connector,
-and a child process reaper for the existing setup timeout test in this container.
-Formatting, vet, the full Go race suite, a CLI smoke test and direct iroh enrollment
-passed. Multi-hub failover used the in-process network simulator.
-
-Before production rollout, test the actual provider's secret lifetime and cache
-behavior, a real relay and a disconnected hub. Confirm a fresh device ID per machine
-and that each hub reports the environment before disconnecting the issuer. Revoke
-the test credential and confirm its removal on every hub. No live deployment, provider
-configuration, or release is part of this branch.
+- Upgrade every hub, designate trusted devices on both ends and check that the
+  issuing hub and each other hub synchronize before disconnecting the issuer.
+- Use a test environment to check the provider's secret lifetime and cache
+  behavior. Confirm a fresh device ID per machine and no enrollment secret in
+  the running agent's environment.
+- Exercise the actual relay while one hub is asleep. Check that both cloud
+  sessions can send and reply through the other hub.
+- Revoke the test credential, reconnect the sleeping hub and verify that each
+  hub removes its test memberships. Check the local history with
+  `ase device events` and confirm that unrelated environments stay connected.
+- Replace the legacy runtime variable and revoke its old invitation. Keep
+  existing personal pairings. See the [setup guide](../README.md#cloud-sessions).

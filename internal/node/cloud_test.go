@@ -341,3 +341,73 @@ func TestAdmissionFailsClosedWhenStateCannotBeSaved(t *testing.T) {
 		t.Fatal("device retained access after failed admission")
 	}
 }
+
+func TestRevocationIsSavedAfterStorageRecovers(t *testing.T) {
+	f := newFabric()
+	hub, local := f.add(t, "hub")
+	cloud, _ := cloudMachine(t, f, "worker", cloudCode(t, local, "codex"))
+	maintain(t, cloud, hub)
+	path := hub.path
+	hub.path = filepath.Join(t.TempDir(), "missing", "state.json")
+	if err := local.RevokeCloud(t.Context(), "codex"); err == nil {
+		t.Fatal("revocation reported durable while storage unavailable")
+	}
+	if _, ok := hub.nameOf(cloud.ticket.Device); ok {
+		t.Fatal("failed write restored revoked device")
+	}
+	hub.path = path
+	maintain(t, hub)
+	restored, err := New("hub", filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := restored.state.grant(cloud.ticket.Grant.Key); g == nil || !g.Revoked {
+		t.Fatal("lost revocation on restart")
+	}
+}
+
+func TestRevocationBeforeInitialSyncWins(t *testing.T) {
+	f := newFabric()
+	issuer, first := f.add(t, "issuer")
+	secondary, second := f.add(t, "secondary")
+	joinDevices(t, first, second)
+	if err := first.TrustHub(t.Context(), "secondary"); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.TrustHub(t.Context(), "issuer"); err != nil {
+		t.Fatal(err)
+	}
+	code := cloudCode(t, first, "codex")
+	old := slices.Clone(issuer.state.Grants)
+	if err := first.RevokeCloud(t.Context(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	maintain(t, secondary)
+	secondary.mergeGrants(issuer.id, old)
+	cloud, _ := cloudMachine(t, f, "cloud", code)
+	if _, err := secondary.enroll(cloud.ticket.Device, protocol.CloudRequest{Proof: cloud.ticket.Proof}); err == nil {
+		t.Fatal("a delayed initial grant superseded revocation")
+	}
+}
+
+func TestOrdinaryPeerCannotAuthorizeCloudEnrollment(t *testing.T) {
+	f := newFabric()
+	hub, local := f.add(t, "hub")
+	peer, remote := f.add(t, "personal")
+	joinDevices(t, local, remote)
+	if err := remote.TrustHub(t.Context(), "hub"); err != nil {
+		t.Fatal(err)
+	}
+	code := cloudCode(t, remote, "codex")
+	maintain(t, hub)
+	if len(hub.state.Grants) != 0 {
+		t.Fatal("untrusted peer installed a verifier")
+	}
+	cloud, _ := cloudMachine(t, f, "cloud", code)
+	if _, err := hub.enroll(cloud.ticket.Device, protocol.CloudRequest{Proof: cloud.ticket.Proof}); err == nil {
+		t.Fatal("a paired peer granted membership without mutual hub designation")
+	}
+	if _, err := connect(t, hub.PeerHandler(peer.id)).CloudInvite(t.Context(), "ci"); err == nil {
+		t.Fatal("peer used local enrollment administration")
+	}
+}

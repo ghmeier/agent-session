@@ -129,8 +129,9 @@ ase setup --yes
 ```
 
 The bundled `scripts/cloud.sh` also runs bootstrap when given this secret. Use a matching version of the installer and
-binaries. The convenience installer reports failures and continues. For mandatory enrollment use the setup step above
-so a bootstrap failure stops setup. A shell's `unset` cannot remove a variable from a parent process.
+binaries. With `ASE_ENROLL` set, require the installer to succeed before launching an agent. Do not append `|| true`.
+A shell's `unset` cannot remove a variable from a parent process. The provider must keep setup secrets out of the
+agent environment.
 
 The machine can start offline. It tries the configured hubs every minute until connected, and uses the existing one-hop
 message routing. Keep clocks synchronized. An active device cannot extend its deadline by reconnecting. After 24 hours

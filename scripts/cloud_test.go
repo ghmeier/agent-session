@@ -296,12 +296,13 @@ func (environment environment) setupLine() string {
 
 func TestCloudEnrollmentSecretGoesOnlyToBootstrap(t *testing.T) {
 	env := newEnvironment(t)
-	env.variables = []string{"ASE_ENROLL=setup-secret"}
+	env.variables = []string{"ASE_ENROLL=setup-secret", "ase_credential=old"}
 	env.write(filepath.Join(env.tools, "curl"), strings.Replace(fakeCurl, "#!/bin/sh", `#!/bin/sh
-[ -z "$ASE_ENROLL" ] || exit 9`, 1))
+[ -z "$ASE_ENROLL$ase_credential" ] || exit 9`, 1))
 	program := `#!/bin/sh
+[ -z "$ase_credential" ] || exit 3
 if [ "$1 $2" = "device bootstrap" ]; then
- [ "$ASE_ENROLL" = setup-secret ] && [ -z "$ASE_JOIN" ] || exit 1
+ [ "$#" = 2 ] && [ "$ASE_ENROLL" = setup-secret ] && [ -z "$ASE_JOIN" ] || exit 1
  echo bootstrap >> "$CALLS"
  exit
 fi
@@ -312,5 +313,58 @@ fi
 	problems, err := env.run(env.script())
 	if err != nil || problems != "" || env.setups() != "bootstrap\n"+aseCall+aplCall {
 		t.Fatalf("setup failed: %v %s %s", err, problems, env.setups())
+	}
+	env.write(env.calls, "")
+	problems, err = env.run("set -ax\n" + env.script())
+	if err != nil || strings.Contains(problems, "setup-secret") || env.setups() != "bootstrap\n"+aseCall+aplCall {
+		t.Fatal("shell tracing or automatic export disclosed the credential or broke setup")
+	}
+}
+
+func TestCloudEnrollmentFailureStopsSetup(t *testing.T) {
+	for _, tc := range []struct {
+		name, credential, failure, problem string
+	}{
+		{"empty", "", "", "ASE_ENROLL is empty"},
+		{"install", "setup-secret", "install", "installing ase failed"},
+		{"bootstrap", "setup-secret", "device bootstrap", "cloud enrollment failed"},
+		{"setup", "setup-secret", "setup --yes", "ase setup --yes failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newEnvironment(t)
+			env.variables = []string{"ASE_ENROLL=" + tc.credential, "FAIL=" + tc.failure}
+			if tc.failure == "install" {
+				env.write(filepath.Join(env.release, "checksums.txt"), "")
+			} else {
+				env.publishProgram(archiveName, `#!/bin/sh
+[ "$*" = "$FAIL" ] && exit 1
+[ "$*" = "device bootstrap" ] && exit 0
+`+fakeProgram)
+			}
+			problems, err := env.run(env.script())
+			if err == nil || !strings.Contains(problems, tc.problem) || strings.Contains(problems, "setup-secret") || env.setups() != "" {
+				t.Fatalf("wrong failure: %v, %s, setups %q", err, problems, env.setups())
+			}
+		})
+	}
+}
+
+func TestCloudInstallerRefusesCachedTicketEvenWithoutSecret(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		env := newEnvironment(t)
+		dir := filepath.Join(env.home, ".local", "state", "agent-session")
+		if custom {
+			dir = filepath.Join(env.home, "custom state")
+			env.variables = []string{"AGENT_SESSION_HOME=" + dir, "ASE_ENROLL=setup-secret"}
+		}
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "cloud.json")
+		env.write(path, "old ticket")
+		problems, err := env.run(env.script())
+		if err == nil || !strings.Contains(problems, "cached cloud enrollment") || env.read(env.calls) != "" || env.read(path) != "old ticket" {
+			t.Fatalf("expected cached state to stop installation: %v, %s, calls %q", err, problems, env.read(env.calls))
+		}
 	}
 }

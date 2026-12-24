@@ -54,6 +54,7 @@ type Node struct {
 	standingCode string
 	lastJoinTry  time.Time
 	lastRefusal  time.Time
+	retrySave    bool
 
 	lastRequest atomic.Int64
 	joining     atomic.Int64
@@ -110,7 +111,10 @@ func (node *Node) change(apply func(state *state) error) error {
 	return node.save()
 }
 
-func (node *Node) save() error {
+func (node *Node) save() (err error) {
+	// If a disk write fails, keep denials in force and retry even when the
+	// next synchronization brings no new records.
+	defer func() { node.retrySave = err != nil }()
 	content, err := json.Marshal(node.state)
 	if err != nil {
 		return err
@@ -300,31 +304,44 @@ func (node *Node) forward(ctx context.Context) {
 		if destination == "" {
 			continue
 		}
-		// A lost answer leaves open whether the device has the message, so no other device or session may get it.
-		device, chosen := node.chooseDevice(message.ID, destination)
-		if !chosen || failed[device.ID] {
-			continue
+		// A lost answer may mean the message was accepted. Retry the same ID
+		// and destination through another hub so the receiver can deduplicate.
+		tried := map[string]bool{}
+		for ctx.Err() == nil {
+			device, chosen := node.chooseDevice(message.ID, destination, tried)
+			if !chosen {
+				break
+			}
+			tried[device.ID] = true
+			if failed[device.ID] {
+				continue
+			}
+			message.DeviceID, message.ThroughID = "", ""
+			if device.ID != destination {
+				message.DeviceID = destination
+			}
+			sending, cancel := context.WithTimeout(ctx, peerTimeout)
+			_, err := node.peer(device).Send(sending, message)
+			cancel()
+			if err != nil {
+				if _, unreachable := errors.AsType[client.ConnectionError](err); !unreachable {
+					// Respect a refusal. Wait for normal synchronization instead
+					// of trying another hub with possibly stale permissions.
+					break
+				}
+				failed[device.ID] = true
+				continue
+			}
+			node.change(func(state *state) error {
+				state.Pending = withoutMessage(state.Pending, message.ID)
+				return nil
+			})
+			break
 		}
-		message.DeviceID, message.ThroughID = "", ""
-		if device.ID != destination {
-			message.DeviceID = destination
-		}
-		sending, cancel := context.WithTimeout(ctx, peerTimeout)
-		_, err := node.peer(device).Send(sending, message)
-		cancel()
-		if err != nil {
-			_, unreachable := errors.AsType[client.ConnectionError](err)
-			failed[device.ID] = unreachable
-			continue
-		}
-		node.change(func(state *state) error {
-			state.Pending = withoutMessage(state.Pending, message.ID)
-			return nil
-		})
 	}
 }
 
-func (node *Node) chooseDevice(message, destination string) (chosen Device, found bool) {
+func (node *Node) chooseDevice(message, destination string, tried map[string]bool) (chosen Device, found bool) {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
 	index := slices.IndexFunc(node.state.Pending, func(pending protocol.Message) bool { return pending.ID == message })
@@ -332,18 +349,21 @@ func (node *Node) chooseDevice(message, destination string) (chosen Device, foun
 		return Device{}, false
 	}
 	pending := &node.state.Pending[index]
+	if pending.DeviceID != "" && pending.DeviceID != destination {
+		// A concurrent forward already pinned this message.
+		return Device{}, false
+	}
 	if pending.From.DeviceID != "" && node.active(pending.From.DeviceID) == nil {
 		return Device{}, false
 	}
 	device, through := node.active(destination), ""
 	if device == nil && pending.From.DeviceID == "" {
-		through = cmp.Or(pending.ThroughID, node.sharedBy(destination))
-		if _, online := node.remote[through]; !online {
-			through = cmp.Or(node.sharedBy(destination), through)
+		device = node.sharedRoute(destination, pending.ThroughID, tried)
+		if device != nil {
+			through = device.ID
 		}
-		device = node.active(through)
 	}
-	if device == nil {
+	if device == nil || tried[device.ID] {
 		return Device{}, false
 	}
 	if pending.DeviceID != destination || pending.ThroughID != through {
@@ -531,7 +551,7 @@ func (node *Node) maintain(ctx context.Context) (sessions int, err error) {
 		return tableError == nil && session.ProcessID != 0 && table[session.ProcessID].Name != session.ProcessName
 	}
 	node.mutex.Lock()
-	stale := slices.ContainsFunc(node.state.Sessions, ended) ||
+	stale := node.retrySave || slices.ContainsFunc(node.state.Sessions, ended) ||
 		slices.ContainsFunc(node.state.Pending, expired) || slices.ContainsFunc(node.state.Delivered, expired)
 	node.mutex.Unlock()
 	if stale {

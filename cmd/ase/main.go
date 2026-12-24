@@ -35,9 +35,10 @@ func main() {
 }
 
 func run(arguments []string) (int, error) {
-	if !slices.Equal(arguments, []string{"device", "bootstrap"}) {
-		os.Unsetenv(nodeserver.SetupSecret)
-	}
+	// No subprocess, including setup plugins and the background node, should
+	// inherit the per-environment signing credential.
+	credential, supplied := os.LookupEnv(nodeserver.SetupSecret)
+	os.Unsetenv(nodeserver.SetupSecret)
 	if len(arguments) == 0 || isHelp(arguments[0]) || len(arguments) == 1 && arguments[0] == "help" {
 		fmt.Print(usage)
 		return 0, nil
@@ -59,16 +60,23 @@ func run(arguments []string) (int, error) {
 		return 0, nil
 	}
 	if command == "setup" {
+		if supplied {
+			return 1, errors.New("run ase device bootstrap in trusted setup and unset " + nodeserver.SetupSecret + " before ase setup")
+		}
 		return runSetup(rest)
 	}
 	directory, err := client.StateDirectory()
 	if err != nil {
 		return 1, err
 	}
-	if command == "device" && slices.Equal(rest, []string{"bootstrap"}) {
-		if err := nodeserver.Bootstrap(directory, os.Getenv(nodeserver.SetupSecret)); err != nil {
+	if command == "device" && len(rest) > 0 && rest[0] == "bootstrap" {
+		if len(rest) != 1 {
+			return 1, misused("device", "bootstrap takes no arguments. Supply the setup credential through "+nodeserver.SetupSecret)
+		}
+		if err := nodeserver.Bootstrap(directory, credential); err != nil {
 			return 1, err
 		}
+		fmt.Println("Prepared a new cloud identity. Unset " + nodeserver.SetupSecret + " before starting the agent.")
 		return 0, nil
 	}
 	ctx := context.Background()
