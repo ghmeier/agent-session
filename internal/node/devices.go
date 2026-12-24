@@ -34,6 +34,9 @@ const (
 	greetingPause     = 100 * time.Millisecond
 	seenPrecision     = time.Minute
 	absentAfter       = 10 * time.Minute
+
+	cloudName       = "cloud-"
+	cloudNameLength = 4
 )
 
 type Device struct {
@@ -41,6 +44,7 @@ type Device struct {
 	Name string `json:"name"`
 	protocol.Route
 	Temporary bool      `json:"temporary,omitempty"`
+	Reusable  bool      `json:"reusable,omitempty"`
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 }
 
@@ -105,7 +109,7 @@ func (node *Node) listDevices() protocol.DeviceList {
 	list := protocol.DeviceList{Name: node.device, Relay: node.state.Relay, Devices: []protocol.Device{}}
 	for _, device := range node.state.Devices {
 		_, reachable := node.remote[device.ID]
-		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: reachable, Temporary: device.Temporary})
+		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: reachable, Temporary: device.Temporary, Reusable: device.Reusable})
 	}
 	for _, device := range node.sharedDevices() {
 		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: true, Through: device.through})
@@ -274,7 +278,7 @@ func (node *Node) join(ctx context.Context, code string) (protocol.Device, error
 		return protocol.Device{}, errors.New("this invitation is from this device; run join on the other one")
 	}
 	inviter := Device{ID: id, Route: route}
-	answer, err := node.peer(inviter).Pair(ctx, protocol.PairRequest{Secret: secret, Name: node.device, Route: node.route()})
+	answer, err := node.peer(inviter).Pair(ctx, protocol.PairRequest{Secret: secret, Name: node.name(), Route: node.route()})
 	var unreachable client.ConnectionError
 	if errors.As(err, &unreachable) {
 		return protocol.Device{}, fmt.Errorf("the other device could not be reached; both need to be awake, and on the same network or on a relay that both can use (%w)", unreachable.Err)
@@ -282,7 +286,7 @@ func (node *Node) join(ctx context.Context, code string) (protocol.Device, error
 	if err != nil {
 		return protocol.Device{}, err
 	}
-	inviter.Name = answer.Name
+	inviter.Name, inviter.Reusable = answer.Name, answer.Reusable
 	name, err := node.addDevice(inviter)
 	return protocol.Device{Name: name, Reachable: true}, err
 }
@@ -303,8 +307,8 @@ func (node *Node) pair(id string, request protocol.PairRequest) (protocol.PairAn
 	if accepted < 0 && !temporary {
 		return protocol.PairAnswer{}, errors.New("the invitation was used or has expired; make a new one with ase device invite")
 	}
-	_, err := node.addDevice(Device{ID: id, Name: request.Name, Route: usable(request.Route), Temporary: temporary, LastSeen: node.now()})
-	return protocol.PairAnswer{Name: node.device}, err
+	_, err := node.addDevice(Device{ID: id, Name: request.Name, Route: usable(request.Route), Temporary: temporary, Reusable: temporary, LastSeen: node.now()})
+	return protocol.PairAnswer{Name: node.name(), Reusable: temporary}, err
 }
 
 func (node *Node) addDevice(device Device) (name string, err error) {
@@ -394,9 +398,25 @@ func (node *Node) startNetworkWith(relay string) (id string, err error) {
 	if err == nil {
 		node.mutex.Lock()
 		node.id = id
+		if node.standingCode != "" {
+			node.rename(cloudName + id[:cloudNameLength])
+		}
 		node.mutex.Unlock()
 	}
 	return id, err
+}
+
+func (node *Node) rename(name string) {
+	node.device = name
+	for index := range node.state.Sessions {
+		node.state.Sessions[index].Device = name
+	}
+}
+
+func (node *Node) name() string {
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	return node.device
 }
 
 func (node *Node) keepConnected() error {

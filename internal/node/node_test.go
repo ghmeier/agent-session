@@ -143,6 +143,8 @@ func (fabric *fabric) add(t *testing.T, name string) (*Node, *client.Client) {
 	return node, connect(t, node.LocalHandler())
 }
 
+func nameAfterJoining(name string) string { return "cloud-" + idOf(name)[:4] }
+
 func joinDevices(t *testing.T, inviter, joiner *client.Client) (code string) {
 	t.Helper()
 	invitation, err := inviter.Invite(t.Context(), protocol.InviteRequest{})
@@ -813,7 +815,7 @@ func TestMachinesWithTheReusableCodeJoinByThemselvesUntilItIsRevoked(t *testing.
 	maintain(t, cloud("cloud-c"))
 	left := deviceNames(laptopNode)
 
-	if !slices.Equal(joined, []string{"desktop", "cloud-a", "cloud-b"}) || !slices.Equal(left, []string{"desktop"}) {
+	if !slices.Equal(joined, []string{"desktop", nameAfterJoining("cloud-a"), nameAfterJoining("cloud-b")}) || !slices.Equal(left, []string{"desktop"}) {
 		t.Fatalf("joined = %q, left after revoking = %q", joined, left)
 	}
 }
@@ -830,7 +832,7 @@ func TestAMachineKeepsTryingToJoinUntilTheOtherDeviceIsAwake(t *testing.T) {
 	cloudNode.now = func() time.Time { return time.Now().Add(joinRetryInterval) }
 	maintain(t, cloudNode)
 
-	if names := deviceNames(laptopNode); !slices.Equal(names, []string{"cloud"}) {
+	if names := deviceNames(laptopNode); !slices.Equal(names, []string{nameAfterJoining("cloud")}) {
 		t.Fatalf("devices = %q", names)
 	}
 }
@@ -856,7 +858,7 @@ func TestOnlyADeviceThatJoinedWithTheReusableCodeIsForgottenWhenItStaysAway(t *t
 	after := deviceNames(laptopNode)
 
 	slices.Sort(before)
-	if !slices.Equal(before, []string{"cloud", "desktop"}) || !slices.Equal(after, []string{"desktop"}) {
+	if !slices.Equal(before, []string{nameAfterJoining("cloud"), "desktop"}) || !slices.Equal(after, []string{"desktop"}) {
 		t.Fatalf("before = %q, after = %q", before, after)
 	}
 }
