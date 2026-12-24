@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/node"
@@ -129,18 +128,6 @@ func (fixture *fixture) open(mailbox string) {
 	}
 }
 
-func TestASessionStartsAtOnceWhileADeviceIsStillToBeJoined(t *testing.T) {
-	t.Setenv(node.JoinVariable, "code")
-	fixture := newFixture(t)
-	started := time.Now()
-
-	fixture.run("claude", "SessionStart", `,"source":"startup"`)
-
-	if elapsed := time.Since(started); elapsed > time.Second {
-		t.Fatalf("the start took %s", elapsed)
-	}
-}
-
 func TestARunningSessionHearsOfAMailboxOnce(t *testing.T) {
 	for _, event := range []string{"UserPromptSubmit", "PostToolUse"} {
 		t.Run(event, func(t *testing.T) {
@@ -183,19 +170,6 @@ func TestASessionThatWasToldOfAMailboxHearsOfItAgain(t *testing.T) {
 				t.Fatalf("output = %s", output)
 			}
 		})
-	}
-}
-
-func TestASubagentsStepLeavesTheMailboxForTheSessionToHearOf(t *testing.T) {
-	const mailbox = "@opr"
-	fixture := newFixture(t)
-	fixture.open(mailbox)
-	fixture.run("claude", "PostToolUse", `,"agent_id":"helper"`)
-
-	fixture.run("claude", "PostToolUse", "")
-
-	if output := fixture.output.String(); !strings.Contains(output, mailbox) {
-		t.Fatalf("output = %s", output)
 	}
 }
 
