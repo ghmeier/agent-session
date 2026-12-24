@@ -128,10 +128,11 @@ unset ASE_ENROLL
 ase setup --yes
 ```
 
-The bundled `scripts/cloud.sh` also runs bootstrap when given this secret. Use a matching version of the installer and
-binaries. With `ASE_ENROLL` set, require the installer to succeed before launching an agent. Do not append `|| true`.
-A shell's `unset` cannot remove a variable from a parent process. The provider must keep setup secrets out of the
-agent environment.
+If you use the bundled `scripts/cloud.sh` instead, download and verify the complete script **before** injecting
+`ASE_ENROLL`, then execute that trusted local file and require a successful exit. The legacy download pipeline
+below can report success after a failed download and exposes the secret to the downloader. Use it only for legacy
+setup without `ASE_ENROLL`. A shell's `unset` cannot remove a variable from a parent process. The provider must
+keep setup secrets out of the agent environment.
 
 The machine can start offline. It tries the configured hubs every minute until connected, and uses the existing one-hop
 message routing. Keep clocks synchronized. An active device cannot extend its deadline by reconnecting. After 24 hours

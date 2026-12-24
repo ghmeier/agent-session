@@ -35,6 +35,23 @@ func (node *Node) active(id string) *Device {
 	return d
 }
 
+func (d Device) membership() protocol.Membership {
+	if !d.Temporary {
+		return protocol.Membership{}
+	}
+	return protocol.Membership{Enrollment: d.Enrollment, Expires: d.Expires}
+}
+
+// A recipient might not administer the origin's environment. Always honor
+// its deadline and any revocation already known locally.
+func (node *Node) permits(m protocol.Membership) bool {
+	if m.Enrollment == "" {
+		return m.Expires.IsZero()
+	}
+	g := node.state.grant(m.Enrollment)
+	return (g == nil || !g.Revoked) && node.now().Before(m.Expires)
+}
+
 func (node *Node) hasCloud() bool {
 	if node.ticket != nil && node.now().Before(node.ticket.Proof.Expires()) {
 		return true
@@ -101,6 +118,9 @@ func (node *Node) trustHub(name string) error {
 }
 
 func (node *Node) cloudInvite(name string) (protocol.Invitation, error) {
+	if err := enrollment.ValidateName(name); err != nil {
+		return protocol.Invitation{}, err
+	}
 	if node.ticket != nil || node.standingCode != "" {
 		return protocol.Invitation{}, errCloud
 	}
@@ -160,6 +180,7 @@ func (node *Node) revokeGrant(g *enrollment.Grant) {
 	}
 	g.Revoked = true
 	node.record("revoked", g.Name, "")
+	node.state.Pending = slices.DeleteFunc(node.state.Pending, func(m protocol.Message) bool { return m.From.Enrollment == g.Key || m.Destination.Enrollment == g.Key })
 	for _, d := range slices.Clone(node.state.Devices) {
 		if d.Enrollment == g.Key {
 			node.remove(&node.state, d.ID)
@@ -200,12 +221,14 @@ func (node *Node) mergeGrants(id string, incoming []enrollment.Grant) {
 			if !g.Revoked && g.Hubs[0] != id {
 				continue
 			}
+			revoked := g.Revoked
+			g.Revoked = false
 			node.state.Grants = append(node.state.Grants, g)
-			action := "synchronized"
-			if g.Revoked {
-				action = "revoked"
+			if revoked {
+				node.revokeGrant(node.state.grant(g.Key))
+			} else {
+				node.record("synchronized", g.Name, id)
 			}
-			node.record(action, g.Name, id)
 			changed = true
 		} else if !existing.Revoked && g.Revoked && slices.Contains(existing.Hubs, id) {
 			node.revokeGrant(existing)

@@ -152,3 +152,16 @@ func TestDevicesAreListedWithTheWayTheyWerePaired(t *testing.T) {
 		t.Fatalf("direct %q, shared %q, reusable %q", pairing(direct), pairing(shared), pairing(reusable))
 	}
 }
+
+func TestEnrollmentNamesCanAlwaysBeRevoked(t *testing.T) {
+	ase, output := newProgram(t)
+	for _, name := range []string{"-h", "--help"} {
+		if !asksForHelp([]string{"revoke", name}) {
+			t.Fatal("expected help switch")
+		}
+		err := ase.device(t.Context(), []string{"invite", "--reusable", "--name", name})
+		if err == nil || !strings.Contains(err.Error(), "environment name") || output.Len() != 0 {
+			t.Fatalf("inviting %s: %v, %q", name, err, output)
+		}
+	}
+}

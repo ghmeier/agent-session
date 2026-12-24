@@ -210,6 +210,11 @@ func (node *Node) nameOf(id string) (name string, paired bool) {
 }
 
 func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.SendResult, error) {
+	message.Destination = protocol.Membership{}
+	return node.sendTo(ctx, message)
+}
+
+func (node *Node) sendTo(ctx context.Context, message protocol.Message) (protocol.SendResult, error) {
 	message.Target, message.Text = strings.TrimSpace(message.Target), strings.TrimSpace(message.Text)
 	if message.Target == "" || message.Text == "" {
 		return protocol.SendResult{}, errors.New("a message needs a target and a text")
@@ -221,6 +226,7 @@ func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.
 		}
 	}
 	message.From.Device, message.From.DeviceID, message.From.Through, message.From.ThroughID = "", "", "", ""
+	message.From.Membership = protocol.Membership{}
 	message.ID, message.SentAt = strings.ToLower(rand.Text()[:12]), node.now()
 	if err := node.accept(message); err != nil {
 		return protocol.SendResult{}, err
@@ -271,6 +277,10 @@ func (node *Node) recipient(message protocol.Message) (protocol.Session, bool) {
 
 var messageID = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 
+func (node *Node) senderActive(from protocol.Sender) bool {
+	return node.permits(from.Membership) && node.active(cmp.Or(from.ThroughID, from.DeviceID)) != nil
+}
+
 func (node *Node) accept(message protocol.Message) error {
 	if !messageID.MatchString(message.ID) || message.InReplyTo != "" && !messageID.MatchString(message.InReplyTo) {
 		return errors.New("a message needs an id of lowercase letters and digits")
@@ -278,10 +288,19 @@ func (node *Node) accept(message protocol.Message) error {
 	message.From.Description = oneLine(message.From.Description, descriptionLimit)
 	return node.change(func(state *state) error {
 		if message.From.DeviceID != "" {
-			peer := cmp.Or(message.From.ThroughID, message.From.DeviceID)
-			if node.active(peer) == nil || (message.DeviceID != "" && node.active(message.DeviceID) == nil) {
+			peer := node.active(cmp.Or(message.From.ThroughID, message.From.DeviceID))
+			if peer == nil || (message.DeviceID != "" && node.active(message.DeviceID) == nil) {
 				return errNotPaired
 			}
+			if message.From.ThroughID == "" {
+				// Direct senders cannot choose their own credential or deadline.
+				message.From.Membership = peer.membership()
+			} else if !node.permits(message.From.Membership) {
+				return errNotPaired
+			}
+		}
+		if !node.permits(message.Destination) {
+			return errNotPaired
 		}
 		if !state.has(message.ID) {
 			state.Pending = append(state.Pending, message)
@@ -316,6 +335,7 @@ func (node *Node) forward(ctx context.Context) {
 			if failed[device.ID] {
 				continue
 			}
+			message.Destination = protocol.Membership{}
 			message.DeviceID, message.ThroughID = "", ""
 			if device.ID != destination {
 				message.DeviceID = destination
@@ -353,20 +373,32 @@ func (node *Node) chooseDevice(message, destination string, tried map[string]boo
 		// A concurrent forward already pinned this message.
 		return Device{}, false
 	}
-	if pending.From.DeviceID != "" && node.active(pending.From.DeviceID) == nil {
+	if pending.From.DeviceID != "" && !node.senderActive(pending.From) {
+		return Device{}, false
+	}
+	membership := pending.Destination
+	if !node.permits(membership) {
 		return Device{}, false
 	}
 	device, through := node.active(destination), ""
 	if device == nil && pending.From.DeviceID == "" {
-		device = node.sharedRoute(destination, pending.ThroughID, tried)
+		var advertised protocol.Membership
+		device, advertised = node.sharedRoute(destination, pending.ThroughID, tried)
 		if device != nil {
 			through = device.ID
+			if membership.Enrollment == "" {
+				membership = advertised
+			}
+			if !node.permits(advertised) || (advertised.Enrollment != "" && membership.Enrollment != advertised.Enrollment) {
+				return Device{}, false
+			}
 		}
 	}
 	if device == nil || tried[device.ID] {
 		return Device{}, false
 	}
-	if pending.DeviceID != destination || pending.ThroughID != through {
+	if pending.DeviceID != destination || pending.ThroughID != through || pending.Destination != membership {
+		pending.Destination = membership
 		pending.DeviceID, pending.ThroughID = destination, through
 		if node.save() != nil {
 			return Device{}, false
@@ -430,7 +462,7 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 	for _, message := range node.state.Pending {
 		candidates := known
 		if message.From.DeviceID != "" {
-			if node.active(cmp.Or(message.From.ThroughID, message.From.DeviceID)) == nil {
+			if !node.senderActive(message.From) {
 				continue
 			}
 			candidates = node.state.Sessions
@@ -508,7 +540,7 @@ func (node *Node) inbox(mailbox string) []protocol.Message {
 	node.inboxReads[mailbox] = node.now()
 	messages := []protocol.Message{}
 	for _, message := range node.state.Pending {
-		if message.From.DeviceID != "" && node.active(cmp.Or(message.From.ThroughID, message.From.DeviceID)) == nil {
+		if message.From.DeviceID != "" && !node.senderActive(message.From) {
 			continue
 		}
 		if message.Target == mailbox && message.DeviceID == "" {
@@ -531,7 +563,10 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 		return errNotPaired
 	}
 	if target := cmp.Or(original.From.Mailbox, original.From.Session); target != "" {
-		_, err := node.send(ctx, protocol.Message{Target: target, DeviceID: original.From.DeviceID, ThroughID: original.From.ThroughID, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
+		_, err := node.sendTo(ctx, protocol.Message{
+			Target: target, DeviceID: original.From.DeviceID, ThroughID: original.From.ThroughID,
+			Destination: original.From.Membership, From: reply.From, InReplyTo: original.ID, Text: reply.Text,
+		})
 		return err
 	}
 	return node.change(func(state *state) error {
@@ -546,7 +581,9 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 
 func (node *Node) maintain(ctx context.Context) (sessions int, err error) {
 	table, tableError := node.running()
-	expired := func(message protocol.Message) bool { return node.now().Sub(message.SentAt) > messageLifetime }
+	expired := func(message protocol.Message) bool {
+		return !node.permits(message.From.Membership) || !node.permits(message.Destination) || node.now().Sub(message.SentAt) > messageLifetime
+	}
 	ended := func(session protocol.Session) bool {
 		return tableError == nil && session.ProcessID != 0 && table[session.ProcessID].Name != session.ProcessName
 	}

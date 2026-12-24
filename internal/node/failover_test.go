@@ -125,3 +125,82 @@ func TestCloudFailoverRechecksExpiryBeforeRetry(t *testing.T) {
 		t.Fatal("retained an expired message")
 	}
 }
+
+func TestForwardedMessagesEndWithOriginalMembership(t *testing.T) {
+	for _, reason := range []string{"expiry", "revocation"} {
+		t.Run(reason, func(t *testing.T) {
+			f := newFabric()
+			receiver, worker := f.add(t, "desktop")
+			hub, local := f.add(t, "hub")
+			joinDevices(t, worker, local)
+			if err := worker.TrustHub(t.Context(), "hub"); err != nil {
+				t.Fatal(err)
+			}
+			if err := local.TrustHub(t.Context(), "desktop"); err != nil {
+				t.Fatal(err)
+			}
+			code := cloudCode(t, worker, "codex")
+			maintain(t, hub)
+			f.asleep.Store(receiver.id, true)
+			cloud, asker := cloudMachine(t, f, "cloud", code)
+			register(t, asker, "asker", "issue-1")
+			register(t, worker, "worker", "issue-2")
+			maintain(t, cloud)
+			f.asleep.Delete(receiver.id)
+			maintain(t, hub, receiver, cloud)
+			if _, paired := receiver.nameOf(cloud.id); paired {
+				t.Fatal("expected an indirect cloud peer")
+			}
+			send(t, asker, protocol.Message{Target: "worker", Text: "first", From: protocol.Sender{Session: "asker"}})
+			hub.forward(t.Context())
+			early := receive(t, worker, "worker")
+			if len(early) != 1 || early[0].From.ThroughID != hub.id || !early[0].From.Expires.Equal(cloud.ticket.Proof.Expires()) {
+				t.Fatalf("missing original sender deadline: %+v", early)
+			}
+			send(t, asker, protocol.Message{Target: "worker", Text: "queued"})
+			send(t, asker, protocol.Message{Target: "@box@desktop", Text: "mail"})
+			hub.forward(t.Context())
+			if len(inbox(t, worker, "@box")) != 1 || len(receiver.state.Pending) != 2 {
+				t.Fatal("expected both messages on the recipient")
+			}
+			// Queue a new message and a reply while the only route is unavailable.
+			f.asleep.Store(hub.id, true)
+			send(t, worker, protocol.Message{Target: "asker", Text: "queued outbound"})
+			if err := worker.Reply(t.Context(), protocol.ReplyRequest{Message: early[0].ID, Text: "queued reply"}); err != nil {
+				t.Fatal(err)
+			}
+			if len(receiver.state.Pending) != 4 {
+				t.Fatal("missing queued traffic")
+			}
+			f.asleep.Delete(hub.id)
+			if reason == "expiry" {
+				receiver.now = func() time.Time { return cloud.ticket.Proof.Expires() }
+			} else if err := worker.RevokeCloud(t.Context(), "codex"); err != nil {
+				t.Fatal(err)
+			}
+			if len(inbox(t, worker, "@box")) != 0 || len(receive(t, worker, "worker")) != 0 {
+				t.Fatal("inactive membership delivered a queued message")
+			}
+			if err := worker.Reply(t.Context(), protocol.ReplyRequest{Message: early[0].ID, Text: "late"}); err == nil {
+				t.Fatal("reply to inactive origin")
+			}
+			if _, known := sessionsOn(t, worker)["asker"]; known {
+				t.Fatal("advertised inactive session")
+			}
+			receiver.forward(t.Context())
+			if hub.waitsForDevice() {
+				t.Fatal("retried a queued message to an inactive destination")
+			}
+			// The intermediary has neither synchronized nor reached the deadline.
+			send(t, asker, protocol.Message{Target: "worker", Text: "late"})
+			hub.forward(t.Context())
+			if !hub.waitsForDevice() {
+				t.Fatal("recipient accepted traffic from a stale hub")
+			}
+			maintain(t, receiver)
+			if len(receiver.state.Pending) != 0 {
+				t.Fatal("stale messages retained")
+			}
+		})
+	}
+}

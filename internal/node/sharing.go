@@ -26,7 +26,7 @@ func (node *Node) devicesToShareWith(id string) []protocol.SharedDevice {
 			continue
 		}
 		shared = append(shared, protocol.SharedDevice{
-			ID: device.ID, Name: device.Name, Sessions: withoutPlaces(status.Sessions), Mailboxes: status.Mailboxes,
+			Membership: device.membership(), ID: device.ID, Name: device.Name, Sessions: withoutPlaces(status.Sessions), Mailboxes: status.Mailboxes,
 		})
 	}
 	return shared
@@ -48,7 +48,7 @@ func (node *Node) sharedDevices() []sharedDevice {
 			continue
 		}
 		for _, shared := range node.remote[paired.ID].Shared {
-			if seen[shared.ID] || !node.mayComeThroughAnother(shared.ID) {
+			if seen[shared.ID] || !node.mayComeThroughAnother(shared.ID) || !node.permits(shared.Membership) {
 				continue
 			}
 			seen[shared.ID] = true
@@ -72,30 +72,33 @@ func (node *Node) mayComeThroughAnother(id string) bool {
 // Discovery shows a shared device once, but we can reach it through any
 // active peer advertising that ID. A reply's original route can also queue
 // messages while the destination is asleep if no live route is known.
-func (node *Node) sharedRoute(id, preferred string, tried map[string]bool) *Device {
+func (node *Node) sharedRoute(id, preferred string, tried map[string]bool) (*Device, protocol.Membership) {
 	if !node.mayComeThroughAnother(id) {
-		return nil
+		return nil, protocol.Membership{}
 	}
-	advertises := func(peer string) bool {
-		return slices.ContainsFunc(node.remote[peer].Shared, func(d protocol.SharedDevice) bool { return d.ID == id })
-	}
-	var fallback *Device
-	if !tried[preferred] {
-		if peer := node.active(preferred); peer != nil && !peer.Temporary {
-			if advertises(preferred) {
-				return peer
+	var route, fallback *Device
+	var membership protocol.Membership
+	for i := range node.state.Devices {
+		peer := &node.state.Devices[i]
+		if peer.Temporary || tried[peer.ID] || node.active(peer.ID) == nil {
+			continue
+		}
+		devices := node.remote[peer.ID].Shared
+		index := slices.IndexFunc(devices, func(d protocol.SharedDevice) bool { return d.ID == id })
+		if index < 0 {
+			if peer.ID == preferred {
+				fallback = peer
 			}
-			fallback = peer
+			continue
+		}
+		if route == nil || peer.ID == preferred {
+			route, membership = peer, devices[index].Membership
 		}
 	}
-	for _, peer := range node.state.Devices {
-		if !peer.Temporary && !tried[peer.ID] && advertises(peer.ID) {
-			if active := node.active(peer.ID); active != nil {
-				return active
-			}
-		}
+	if route != nil {
+		return route, membership
 	}
-	return fallback
+	return fallback, protocol.Membership{}
 }
 
 func (node *Node) sharedNameOf(id string) (name string, shared bool) {
@@ -144,6 +147,7 @@ func (node *Node) acceptFromDevice(id string, message protocol.Message) error {
 	if !paired {
 		return errNotPaired
 	}
+	message.Destination = protocol.Membership{}
 	message.SentAt, message.ThroughID = node.now(), ""
 	origin := message.From
 	message.From.Device, message.From.DeviceID, message.From.Through, message.From.ThroughID = name, id, "", ""
@@ -184,6 +188,9 @@ func (node *Node) acceptFromDevice(id string, message protocol.Message) error {
 func (node *Node) canAnswer(sender protocol.Sender) bool {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
+	if !node.permits(sender.Membership) {
+		return false
+	}
 	if sender.DeviceID == "" || node.active(sender.DeviceID) != nil {
 		return true
 	}

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Installs ase and apl in a cloud environment, and sets up the agents there. As the environment's setup script:
 #   curl -fsSL --retry 2 --max-time 20 https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh || true
-# The legacy setup above is best effort. With ASE_ENROLL, run this script
-# without "|| true" so an enrollment failure stops the session.
+# This pipeline is only for legacy ASE_JOIN. For ASE_ENROLL, preinstall
+# trusted binaries and follow the per-machine bootstrap steps in README.md.
+# Never pipe a download into a shell with a setup credential in its environment.
 
 # Everything runs from main, called on the last line, so a download that is cut off runs nothing.
 main() {

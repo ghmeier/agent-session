@@ -27,6 +27,15 @@ var (
 	errInvalid = errors.New("invalid cloud setup credential")
 )
 
+// ValidateName excludes the CLI help switches so every credential can be
+// revoked with "ase device revoke <name>".
+func ValidateName(name string) error {
+	if !validName.MatchString(name) || name == "--help" || name == "-h" {
+		return errors.New("choose an environment name of 1–40 letters, digits, underscores or hyphens, excluding -h and --help")
+	}
+	return nil
+}
+
 // Grant contains public data only. Key identifies one generation of Name.
 type Grant struct {
 	Name    string   `json:"name"`
@@ -36,7 +45,7 @@ type Grant struct {
 }
 
 func (g Grant) Valid() bool {
-	if !validName.MatchString(g.Name) || !validID.MatchString(g.Key) || len(g.Hubs) == 0 || len(g.Hubs) > 32 {
+	if ValidateName(g.Name) != nil || !validID.MatchString(g.Key) || len(g.Hubs) == 0 || len(g.Hubs) > 32 {
 		return false
 	}
 	for i, id := range g.Hubs {
