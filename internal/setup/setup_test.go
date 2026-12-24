@@ -152,7 +152,7 @@ func TestSetupAddsOnlyThePermissionsThatTheUserAgreesTo(t *testing.T) {
 
 			complete, _ := machine.run(Setup{Interactive: example.interactive}, example.answers)
 
-			claude := strings.Contains(machine.read(filepath.Join(machine.claude, "settings.json")), claudePermission)
+			claude := strings.Contains(machine.read(filepath.Join(machine.claude, "settings.json")), claudeRule)
 			codex := strings.Contains(machine.read(filepath.Join(machine.codex, "rules", "default.rules")), codexRule)
 			if claude != example.claude || codex != example.codex || complete != example.complete {
 				t.Errorf("Claude Code allowed: %t, Codex allowed: %t, complete: %t", claude, codex, complete)
@@ -186,16 +186,71 @@ func TestSetupLeavesAPluginOffThatTheUserTurnedOff(t *testing.T) {
 	}
 }
 
-func TestSetupRefusesSettingsItCannotRead(t *testing.T) {
+func TestSetupContinuesAfterSettingsItCannotRead(t *testing.T) {
+	const unreadable = "{ // a comment\n}"
+	for _, setup := range []Setup{{AgreeToAll: true}, {CheckOnly: true}} {
+		machine := newMachine(t, "claude", "codex")
+		path := filepath.Join(machine.claude, "settings.json")
+		machine.write(path, unreadable)
+
+		complete, output := machine.run(setup, "")
+
+		problem := "Claude Code\n  ✗ " + path + " was left alone, because it is not valid JSON. Fix it first.\nCodex\n"
+		if complete || !strings.HasPrefix(output, problem) || !strings.Contains(output, "The agents run version 1.0.0") {
+			t.Errorf("setup says\n%s", output)
+		}
+		if settings := machine.read(path); settings != unreadable {
+			t.Errorf("the settings are %q", settings)
+		}
+	}
+}
+
+func TestSetupReportsAnAseThatDoesNotStart(t *testing.T) {
 	machine := newMachine(t, "claude")
-	path := filepath.Join(machine.claude, "settings.json")
-	machine.write(path, "{ // a comment\n}")
-	setup := Setup{AgreeToAll: true, Input: strings.NewReader(""), Output: &bytes.Buffer{}}
+	program := filepath.Join(machine.programs, "ase")
+	machine.write(program, "#!/bin/sh\nexit 1\n")
 
-	_, err := setup.Run(t.Context())
+	complete, output := machine.run(Setup{AgreeToAll: true}, "")
 
-	if err == nil || machine.read(path) != "{ // a comment\n}" {
-		t.Errorf("setup answered %v and left %q", err, machine.read(path))
+	if complete || !strings.Contains(output, "✗ The agents cannot run "+program+", because it does not start.") {
+		t.Errorf("setup says\n%s", output)
+	}
+}
+
+func TestSetupLeavesTheUsersOwnRulesInCharge(t *testing.T) {
+	for _, example := range []struct{ name, program, file, content, line string }{
+		{"Claude Code asks", "claude", "settings.json", `{"enabledPlugins":{"agent-session@agent-session":true},"permissions":{"allow":["Bash"],"ask":["Bash(ase:*)"]}}`,
+			"- It may ask you before it runs ase. Your own rule in settings.json keeps it that way, and was left alone."},
+		{"Claude Code denies", "claude", "settings.json", `{"enabledPlugins":{"agent-session@agent-session":true},"permissions":{"deny":["Bash(ase *)"]}}`,
+			"- It may ask you before it runs ase. Your own rule in settings.json keeps it that way, and was left alone."},
+		{"Codex forbids", "codex", "rules/default.rules", codexRule + "\n" + `prefix_rule(pattern=["ase"], decision="forbidden")` + "\n",
+			"✗ Its sandbox blocks ase. Your own rule in rules/default.rules keeps it that way, and was left alone."},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			machine := newMachine(t, example.program)
+			path := filepath.Join(map[string]string{"claude": machine.claude, "codex": machine.codex}[example.program], example.file)
+			machine.write(path, example.content)
+
+			_, output := machine.run(Setup{AgreeToAll: true}, "")
+
+			if !strings.Contains(output, example.line) {
+				t.Errorf("setup says\n%s", output)
+			}
+			if content := machine.read(path); content != example.content {
+				t.Errorf("%s is now\n%s", example.file, content)
+			}
+		})
+	}
+}
+
+func TestSetupFindsACodexPluginOnTheLastLine(t *testing.T) {
+	machine := newMachine(t, "codex")
+	machine.write(filepath.Join(machine.codex, "config.toml"), `[plugins."agent-session@agent-session"]`)
+
+	_, output := machine.run(Setup{CheckOnly: true}, "")
+
+	if !strings.Contains(output, "✓ The plugin is installed.") {
+		t.Errorf("setup says\n%s", output)
 	}
 }
 

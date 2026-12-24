@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 )
 
@@ -24,7 +23,7 @@ func parseObject(content []byte) (object, error) {
 	}
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	if opening, err := decoder.Token(); err != nil || opening != json.Delim('{') {
-		return nil, fmt.Errorf("expected a JSON object, not %v", opening)
+		return nil, errors.New("it is not a JSON object")
 	}
 	var parsed object
 	for decoder.More() {

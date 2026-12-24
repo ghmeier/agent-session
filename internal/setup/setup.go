@@ -44,11 +44,15 @@ func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
 		found++
 		fmt.Fprintln(setup.Output, agent.name)
 		setup.installed = false
-		if err := setup.preparePlugin(ctx, agent); err != nil {
+		err := setup.preparePlugin(ctx, agent)
+		if err == nil {
+			err = setup.preparePermission(agent)
+		}
+		if errors.Is(err, errInterrupted) {
 			return false, err
 		}
-		if err := setup.preparePermission(agent); err != nil {
-			return false, err
+		if err != nil {
+			setup.missing("%v", err)
 		}
 		if setup.installed {
 			nextSteps = append(nextSteps, agent.nextStep)
@@ -111,37 +115,42 @@ func (setup *Setup) preparePlugin(ctx context.Context, agent agent) error {
 }
 
 func install(ctx context.Context, agent agent) error {
-	ctx, cancel := context.WithTimeout(ctx, installTimeout)
-	defer cancel()
 	for _, arguments := range [][]string{
 		{"plugin", "marketplace", "add", repository},
 		{"plugin", agent.add, plugin},
 	} {
-		if output, err := exec.CommandContext(ctx, agent.program, arguments...).CombinedOutput(); err != nil {
-			return fmt.Errorf("%s %s failed: %w\n%s", agent.program, strings.Join(arguments, " "), err, strings.TrimSpace(string(output)))
+		if _, err := runProgram(ctx, installTimeout, agent.program, arguments...); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
 func (setup *Setup) preparePermission(agent agent) error {
-	allowed, err := agent.allowed()
+	state, err := agent.permission()
 	if err != nil {
 		return err
 	}
-	if !allowed && !setup.CheckOnly && setup.agrees(agent) {
+	if state == permissionMissing && !setup.CheckOnly && setup.agrees(agent) {
 		if err := agent.allow(); err != nil {
 			return err
 		}
-		allowed = true
+		if state, err = agent.permission(); err != nil {
+			return err
+		}
 	}
-	switch {
-	case allowed:
+	if state == permissionAllowed {
 		setup.good("It may run ase without asking you.")
-	case agent.permissionRequired:
-		setup.missing("Its sandbox blocks ase. Agree to it in ase setup, or pass --yes, to add %s.", agent.permission)
-	default:
-		setup.note("It may ask you before it runs ase. Agree to it in ase setup, or pass --yes, to add %s.", agent.permission)
+		return nil
+	}
+	remedy := fmt.Sprintf("Agree to it in ase setup, or pass --yes, to add %s.", agent.addition)
+	if state == permissionRefused {
+		remedy = fmt.Sprintf("Your own rule in %s keeps it that way, and was left alone.", agent.settingsName)
+	}
+	if agent.blocked != "" {
+		setup.missing("%s %s", agent.blocked, remedy)
+	} else {
+		setup.note("It may ask you before it runs ase. %s", remedy)
 	}
 	return nil
 }
@@ -153,7 +162,7 @@ func (setup *Setup) agrees(agent agent) bool {
 	if !setup.Interactive {
 		return false
 	}
-	fmt.Fprintf(setup.Output, "  ? Let %s run ase without asking you each time? This adds %s. [y/N] ", agent.name, agent.permission)
+	fmt.Fprintf(setup.Output, "  ? Let %s run ase without asking you each time? This adds %s. [y/N] ", agent.name, agent.addition)
 	answer, err := setup.answers.ReadString('\n')
 	if err != nil {
 		fmt.Fprintln(setup.Output)
@@ -167,13 +176,21 @@ func (setup *Setup) checkPrograms(ctx context.Context) {
 		setup.missing("ase is not on your PATH, so the agents cannot run it.")
 		return
 	}
-	first := versionOf(ctx, programs[0])
+	first, err := versionOf(ctx, programs[0])
+	if err != nil {
+		setup.missing("The agents cannot run %s, because it does not start.", programs[0])
+		return
+	}
 	setup.good("The agents run version %s, at %s.", first, programs[0])
 	if first != withoutPrefix(setup.Version) {
 		setup.note("You are running another version now, %s.", withoutPrefix(setup.Version))
 	}
 	for _, other := range programs[1:] {
-		if version := versionOf(ctx, other); version != first {
+		version, err := versionOf(ctx, other)
+		if err != nil {
+			version = "unknown"
+		}
+		if version != first {
 			setup.note("Version %s is also installed, at %s. Remove or update it, so that every program uses the same one.", version, other)
 		}
 	}
@@ -198,14 +215,9 @@ func programsOnPath(name string) []string {
 	return programs
 }
 
-func versionOf(ctx context.Context, program string) string {
-	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
-	defer cancel()
-	output, err := exec.CommandContext(ctx, program, "--version").Output()
-	if err != nil {
-		return "unknown"
-	}
-	return withoutPrefix(strings.TrimSpace(string(output)))
+func versionOf(ctx context.Context, program string) (string, error) {
+	output, err := runProgram(ctx, versionTimeout, program, "--version")
+	return withoutPrefix(output), err
 }
 
 func withoutPrefix(version string) string { return strings.TrimPrefix(version, "v") }
