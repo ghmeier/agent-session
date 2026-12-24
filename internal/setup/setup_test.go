@@ -2,10 +2,12 @@ package setup
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type machine struct {
@@ -152,7 +154,7 @@ func TestSetupAddsOnlyThePermissionsThatTheUserAgreesTo(t *testing.T) {
 
 			complete, _ := machine.run(Setup{Interactive: example.interactive}, example.answers)
 
-			claude := strings.Contains(machine.read(filepath.Join(machine.claude, "settings.json")), claudePermission)
+			claude := strings.Contains(machine.read(filepath.Join(machine.claude, "settings.json")), claudeRule)
 			codex := strings.Contains(machine.read(filepath.Join(machine.codex, "rules", "default.rules")), codexRule)
 			if claude != example.claude || codex != example.codex || complete != example.complete {
 				t.Errorf("Claude Code allowed: %t, Codex allowed: %t, complete: %t", claude, codex, complete)
@@ -164,13 +166,16 @@ func TestSetupAddsOnlyThePermissionsThatTheUserAgreesTo(t *testing.T) {
 func TestCheckChangesNothing(t *testing.T) {
 	machine := newMachine(t, "claude", "codex")
 
-	complete, output := machine.run(Setup{CheckOnly: true}, "")
+	complete, output := machine.run(Setup{CheckOnly: true, Interactive: true}, "y\ny\n")
 
-	if complete || !strings.Contains(output, "✗ The plugin is not installed.") {
+	if complete || !strings.Contains(output, "✗ The plugin is not installed.") || strings.Contains(output, "?") {
 		t.Errorf("the check says\n%s", output)
 	}
 	if machine.read(filepath.Join(machine.claude, "calls")) != "" || machine.read(filepath.Join(machine.codex, "calls")) != "" {
 		t.Error("the check ran an agent's program")
+	}
+	if machine.read(filepath.Join(machine.claude, "settings.json")) != "" || machine.read(filepath.Join(machine.codex, "rules", "default.rules")) != "" {
+		t.Error("the check added a permission")
 	}
 }
 
@@ -186,16 +191,159 @@ func TestSetupLeavesAPluginOffThatTheUserTurnedOff(t *testing.T) {
 	}
 }
 
-func TestSetupRefusesSettingsItCannotRead(t *testing.T) {
+func TestSetupContinuesAfterSettingsItLeavesAlone(t *testing.T) {
+	for settings, reason := range map[string]string{
+		"{ // a comment\n}":      "it is not valid JSON",
+		`{"enabledPlugins": []}`: `"enabledPlugins" is not an object`,
+	} {
+		for _, setup := range []Setup{{AgreeToAll: true}, {CheckOnly: true}} {
+			machine := newMachine(t, "claude", "codex")
+			path := filepath.Join(machine.claude, "settings.json")
+			machine.write(path, settings)
+
+			complete, output := machine.run(setup, "")
+
+			problem := "Claude Code\n  ✗ " + path + " was left alone, because " + reason + ". Fix it first.\nCodex\n"
+			if complete || !strings.HasPrefix(output, problem) || !strings.Contains(output, "The agents run version 1.0.0") {
+				t.Errorf("setup says\n%s", output)
+			}
+			if found := machine.read(path); found != settings {
+				t.Errorf("the settings are %q", found)
+			}
+		}
+	}
+}
+
+func TestSetupCreatesTheFileThatALinkLeadsTo(t *testing.T) {
+	machine := newMachine(t, "codex")
+	target := filepath.Join(t.TempDir(), "default.rules")
+	path := filepath.Join(machine.codex, "rules", "default.rules")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.Symlink(target, path)); err != nil {
+		t.Fatal(err)
+	}
+
+	machine.run(Setup{AgreeToAll: true}, "")
+
+	if rules := machine.read(target); rules != codexRule+"\n" {
+		t.Errorf("the rules are %q", rules)
+	}
+	if link, err := os.Readlink(path); link != target {
+		t.Errorf("the link leads to %q, %v", link, err)
+	}
+}
+
+func TestSetupReportsAnAseThatDoesNotStart(t *testing.T) {
 	machine := newMachine(t, "claude")
-	path := filepath.Join(machine.claude, "settings.json")
-	machine.write(path, "{ // a comment\n}")
-	setup := Setup{AgreeToAll: true, Input: strings.NewReader(""), Output: &bytes.Buffer{}}
+	program := filepath.Join(machine.programs, "ase")
+	machine.write(program, "#!/bin/sh\nexit 1\n")
 
-	_, err := setup.Run(t.Context())
+	complete, output := machine.run(Setup{AgreeToAll: true}, "")
 
-	if err == nil || machine.read(path) != "{ // a comment\n}" {
-		t.Errorf("setup answered %v and left %q", err, machine.read(path))
+	if complete || !strings.Contains(output, "✗ The agents cannot run "+program+", because it does not start.") {
+		t.Errorf("setup says\n%s", output)
+	}
+}
+
+func TestSetupLeavesTheUsersOwnRulesInCharge(t *testing.T) {
+	for _, example := range []struct{ name, program, file, content, line string }{
+		{"Claude Code asks", "claude", "settings.json", `{"enabledPlugins":{"agent-session@agent-session":true},"permissions":{"allow":["Bash"],"ask":["Bash(ase:*)"]}}`,
+			"- It may ask you before it runs ase. Your own rule in settings.json keeps it that way, and was left alone."},
+		{"Claude Code denies", "claude", "settings.json", `{"enabledPlugins":{"agent-session@agent-session":true},"permissions":{"deny":["Bash(ase *)"]}}`,
+			"- It may ask you before it runs ase. Your own rule in settings.json keeps it that way, and was left alone."},
+		{"Codex forbids", "codex", "rules/default.rules", codexRule + "\n" + `prefix_rule(pattern=["ase"], decision="forbidden")` + "\n",
+			"✗ Its sandbox blocks ase. Your own rule in rules/default.rules keeps it that way, and was left alone."},
+		{"Codex asks, with the arguments in another order", "codex", "rules/default.rules", codexRule + "\nprefix_rule(\n  decision = 'prompt', # it's mine (for now)\n  justification = \"not decision=\\\"allow\\\" (yet)\",\n  pattern = ['ase'],\n)\n",
+			"✗ Its sandbox blocks ase. Your own rule in rules/default.rules keeps it that way, and was left alone."},
+		{"Codex allows, without a decision", "codex", "rules/default.rules", `prefix_rule(justification="mine", pattern=["ase"])`,
+			"✓ It may run ase without asking you."},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			machine := newMachine(t, example.program)
+			path := filepath.Join(map[string]string{"claude": machine.claude, "codex": machine.codex}[example.program], example.file)
+			machine.write(path, example.content)
+
+			_, output := machine.run(Setup{AgreeToAll: true}, "")
+
+			if !strings.Contains(output, example.line) {
+				t.Errorf("setup says\n%s", output)
+			}
+			if content := machine.read(path); content != example.content {
+				t.Errorf("%s is now\n%s", example.file, content)
+			}
+		})
+	}
+}
+
+func TestSetupReplacesSettingsInOneStep(t *testing.T) {
+	machine := newMachine(t, "codex")
+	const existing = "# mine\n"
+	elsewhere := t.TempDir()
+	target, previous := filepath.Join(elsewhere, "rules"), filepath.Join(t.TempDir(), "previous")
+	path := filepath.Join(machine.codex, "rules", "default.rules")
+	machine.write(target, existing)
+	if err := errors.Join(os.Chmod(target, 0o640), os.Link(target, previous), os.Mkdir(filepath.Dir(path), 0o700), os.Symlink(target, path)); err != nil {
+		t.Fatal(err)
+	}
+
+	machine.run(Setup{AgreeToAll: true}, "")
+
+	if rules := machine.read(target); rules != existing+codexRule+"\n" {
+		t.Errorf("the rules are %q", rules)
+	}
+	if rules := machine.read(previous); rules != existing {
+		t.Errorf("the previous file was changed in place to %q", rules)
+	}
+	if link, err := os.Readlink(path); link != target {
+		t.Errorf("the link leads to %q, %v", link, err)
+	}
+	if found, err := os.Stat(target); err != nil || found.Mode().Perm() != 0o640 {
+		t.Errorf("the rules are %v, %v", found, err)
+	}
+	if files, err := os.ReadDir(elsewhere); err != nil || len(files) != 1 {
+		t.Errorf("the directory has %v, %v", files, err)
+	}
+}
+
+func TestSetupAddsThePermissionWhenThePluginCannotBeInstalled(t *testing.T) {
+	machine := newMachine(t, "claude")
+	machine.write(filepath.Join(machine.programs, "claude"), "#!/bin/sh\necho no network\nexit 1\n")
+
+	complete, output := machine.run(Setup{AgreeToAll: true}, "")
+
+	if complete || !strings.Contains(output, "failed: no network\n  ✓ It may run ase without asking you.") {
+		t.Errorf("setup says\n%s", output)
+	}
+}
+
+func TestSetupStopsWhenItIsInterrupted(t *testing.T) {
+	for _, program := range []string{"claude", "ase"} {
+		t.Run(program, func(t *testing.T) {
+			machine := newMachine(t, "claude", "codex")
+			machine.write(filepath.Join(machine.programs, program), "#!/bin/sh\nkill -INT $PPID\nsleep 15\n")
+			var output bytes.Buffer
+			setup := Setup{AgreeToAll: true, Input: strings.NewReader(""), Output: &output}
+			started := time.Now()
+
+			_, err := setup.Run(t.Context())
+
+			if !errors.Is(err, errInterrupted) || time.Since(started) > 10*time.Second || strings.Contains(output.String(), "✗") {
+				t.Errorf("setup answered %v after %v:\n%s", err, time.Since(started), output.String())
+			}
+			if calls := machine.read(filepath.Join(machine.codex, "calls")); program == "claude" && calls != "" {
+				t.Errorf("codex ran with %q", calls)
+			}
+		})
+	}
+}
+
+func TestSetupFindsACodexPluginOnTheLastLine(t *testing.T) {
+	machine := newMachine(t, "codex")
+	machine.write(filepath.Join(machine.codex, "config.toml"), `[plugins."agent-session@agent-session"]`)
+
+	_, output := machine.run(Setup{CheckOnly: true}, "")
+
+	if !strings.Contains(output, "✓ The plugin is installed.") {
+		t.Errorf("setup says\n%s", output)
 	}
 }
 

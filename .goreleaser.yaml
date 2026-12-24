@@ -37,6 +37,10 @@ archives:
 checksum:
   name_template: checksums.txt
 
+release:
+  extra_files:
+    - glob: scripts/cloud.sh
+
 changelog:
   sort: asc
   filters:
