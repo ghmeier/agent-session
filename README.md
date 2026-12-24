@@ -53,7 +53,7 @@ A program that looks after your work, such as [`opr`](https://github.com/ghmeier
 | `ase inbox @<name>` | Prints the mailbox's messages of the last 7 days as JSON. |
 | `ase send @<name> [message]` | Writes to a mailbox. `@<name>@<device>` is one on a paired device. |
 
-While a program reads its mailbox, new sessions on every paired device are told that they can write to it.
+While a program reads its mailbox, sessions on every paired device are told that they can write to it.
 
 ## Several devices
 

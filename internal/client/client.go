@@ -63,7 +63,12 @@ func (client *Client) Inbox(ctx context.Context, mailbox string) ([]protocol.Mes
 
 func (client *Client) Mailboxes(ctx context.Context) ([]string, error) {
 	var mailboxes []string
-	return mailboxes, client.call(ctx, "mailboxes", struct{}{}, &mailboxes)
+	return mailboxes, client.call(ctx, "mailboxes", protocol.MailboxesRequest{}, &mailboxes)
+}
+
+func (client *Client) UntoldMailboxes(ctx context.Context, session string, start bool) ([]string, error) {
+	var mailboxes []string
+	return mailboxes, client.call(ctx, "mailboxes", protocol.MailboxesRequest{Session: session, Start: start}, &mailboxes)
 }
 
 func (client *Client) Send(ctx context.Context, message protocol.Message) (protocol.SendResult, error) {

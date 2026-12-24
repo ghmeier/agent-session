@@ -19,10 +19,7 @@ import (
 // Claude Code wakes an idle session when an asyncRewake hook exits with this code, and shows it standard error.
 const wakeExitCode = 2
 
-const (
-	reconnectDelay   = time.Second
-	joinPollInterval = 200 * time.Millisecond
-)
+const reconnectDelay = time.Second
 
 const introduction = "Other agent sessions on the user's devices can message this one, and you can message them. " +
 	"`ase who` lists them. `ase send <branch, ticket key, pull request, plan, or session id> \"<message>\"` " +
@@ -60,9 +57,6 @@ type Runner struct {
 	Input  io.Reader
 	Output io.Writer
 	Errors io.Writer
-
-	// JoinWait is how long a new session waits for a device that this one is joining by itself.
-	JoinWait time.Duration
 }
 
 func (runner Runner) Run(ctx context.Context) error {
@@ -79,12 +73,12 @@ func (runner Runner) Run(ctx context.Context) error {
 		if err := runner.register(ctx, event, status); err != nil {
 			return err
 		}
-		return runner.addContext(ctx, event, introduction+runner.mailboxIntroduction(ctx))
+		return runner.addContext(ctx, event)
 	case "UserPromptSubmit":
 		if err := runner.register(ctx, event, protocol.StatusBusy); err != nil {
 			return err
 		}
-		return runner.addContext(ctx, event, "")
+		return runner.addContext(ctx, event)
 	case "PostToolUse":
 		if event.Subagent != "" {
 			return nil
@@ -92,7 +86,7 @@ func (runner Runner) Run(ctx context.Context) error {
 		if err := runner.register(ctx, event, protocol.StatusBusy); err != nil {
 			return err
 		}
-		return runner.addContext(ctx, event, "")
+		return runner.addContext(ctx, event)
 	case "PermissionRequest":
 		return runner.register(ctx, event, protocol.StatusBlocked)
 	case "Stop":
@@ -103,12 +97,8 @@ func (runner Runner) Run(ctx context.Context) error {
 	return nil
 }
 
-func (runner Runner) mailboxIntroduction(ctx context.Context) string {
-	mailboxes, err := runner.Client.Mailboxes(ctx)
-	for deadline := time.Now().Add(runner.JoinWait); err == nil && len(mailboxes) == 0 && time.Now().Before(deadline); {
-		time.Sleep(joinPollInterval)
-		mailboxes, err = runner.Client.Mailboxes(ctx)
-	}
+func (runner Runner) mailboxIntroduction(ctx context.Context, session string, start bool) string {
+	mailboxes, err := runner.Client.UntoldMailboxes(ctx, session, start)
 	if err != nil || len(mailboxes) == 0 {
 		return ""
 	}
@@ -172,11 +162,16 @@ func (runner Runner) register(ctx context.Context, event input, status protocol.
 	})
 }
 
-func (runner Runner) addContext(ctx context.Context, event input, opening string) error {
+func (runner Runner) addContext(ctx context.Context, event input) error {
 	messages, err := runner.Client.Receive(ctx, event.SessionID, false)
 	if err != nil {
 		return err
 	}
+	opening, start := "", event.Event == "SessionStart"
+	if start {
+		opening = introduction
+	}
+	opening += runner.mailboxIntroduction(ctx, event.SessionID, start)
 	text := strings.TrimSpace(opening + "\n\n" + Render(messages))
 	if text == "" {
 		return nil

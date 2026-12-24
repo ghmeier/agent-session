@@ -61,6 +61,7 @@ type Node struct {
 	sharedNames map[string]string
 	toPassOn    chan struct{}
 	inboxReads  map[string]time.Time
+	told        map[string]bool
 	invitations []invitation
 	waiters     map[string]int
 	changed     chan struct{}
@@ -69,7 +70,7 @@ type Node struct {
 func New(device, directory string) (*Node, error) {
 	node := &Node{
 		device: device, path: filepath.Join(directory, "state.json"), network: &link{directory: directory},
-		remote: map[string]protocol.DeviceStatus{}, sharedNames: map[string]string{}, toPassOn: make(chan struct{}, 1), inboxReads: map[string]time.Time{},
+		remote: map[string]protocol.DeviceStatus{}, sharedNames: map[string]string{}, toPassOn: make(chan struct{}, 1), inboxReads: map[string]time.Time{}, told: map[string]bool{},
 		running: process.Running, now: time.Now, waiters: map[string]int{}, changed: make(chan struct{}),
 	}
 	content, err := os.ReadFile(node.path)
@@ -152,6 +153,7 @@ func (node *Node) setStatus(id string, status protocol.Status) error {
 func (node *Node) end(id string) error {
 	return node.change(func(state *state) error {
 		state.Sessions = slices.DeleteFunc(state.Sessions, func(session protocol.Session) bool { return session.ID == id })
+		delete(node.told, id)
 		return nil
 	})
 }
@@ -425,6 +427,24 @@ func (node *Node) openMailboxes() []string {
 		for _, mailbox := range device.Mailboxes {
 			open = append(open, mailbox+"@"+device.Name)
 		}
+	}
+	return open
+}
+
+func (node *Node) mailboxes(request protocol.MailboxesRequest) []string {
+	open := node.openMailboxes()
+	if request.Session == "" {
+		return open
+	}
+	node.mutex.Lock()
+	defer node.mutex.Unlock()
+	if node.told[request.Session] && !request.Start {
+		return nil
+	}
+	if len(open) == 0 {
+		delete(node.told, request.Session)
+	} else {
+		node.told[request.Session] = true
 	}
 	return open
 }

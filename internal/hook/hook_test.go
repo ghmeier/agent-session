@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/node"
@@ -115,6 +116,83 @@ func TestANewSessionLearnsWhichMailboxesAreRead(t *testing.T) {
 	}
 
 	fixture.run("claude", "SessionStart", `,"source":"startup"`)
+
+	if output := fixture.output.String(); !strings.Contains(output, mailbox) {
+		t.Fatalf("output = %s", output)
+	}
+}
+
+func (fixture *fixture) open(mailbox string) {
+	fixture.Helper()
+	if _, err := fixture.client.Inbox(fixture.Context(), mailbox); err != nil {
+		fixture.Fatal(err)
+	}
+}
+
+func TestASessionStartsAtOnceWhileADeviceIsStillToBeJoined(t *testing.T) {
+	t.Setenv(node.JoinVariable, "code")
+	fixture := newFixture(t)
+	started := time.Now()
+
+	fixture.run("claude", "SessionStart", `,"source":"startup"`)
+
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("the start took %s", elapsed)
+	}
+}
+
+func TestARunningSessionHearsOfAMailboxOnce(t *testing.T) {
+	for _, event := range []string{"UserPromptSubmit", "PostToolUse"} {
+		t.Run(event, func(t *testing.T) {
+			const mailbox = "@opr"
+			fixture := newFixture(t)
+			fixture.run("claude", "SessionStart", `,"source":"startup"`)
+			fixture.open(mailbox)
+			fixture.output.Reset()
+
+			fixture.run("claude", event, "")
+			first := fixture.output.String()
+			fixture.output.Reset()
+			fixture.run("claude", "UserPromptSubmit", "")
+			fixture.run("claude", "PostToolUse", "")
+
+			if !strings.Contains(first, mailbox) || fixture.output.Len() > 0 {
+				t.Fatalf("first = %s\nafterwards = %s", first, fixture.output.String())
+			}
+		})
+	}
+}
+
+func TestASessionThatWasToldOfAMailboxHearsOfItAgain(t *testing.T) {
+	for name, events := range map[string][]string{
+		"at a new start":               {"SessionStart"},
+		"after it ended and came back": {"SessionEnd", "PostToolUse"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			const mailbox = "@opr"
+			fixture := newFixture(t)
+			fixture.open(mailbox)
+			fixture.run("claude", "UserPromptSubmit", "")
+			fixture.output.Reset()
+
+			for _, event := range events {
+				fixture.run("claude", event, "")
+			}
+
+			if output := fixture.output.String(); !strings.Contains(output, mailbox) {
+				t.Fatalf("output = %s", output)
+			}
+		})
+	}
+}
+
+func TestASubagentsStepLeavesTheMailboxForTheSessionToHearOf(t *testing.T) {
+	const mailbox = "@opr"
+	fixture := newFixture(t)
+	fixture.open(mailbox)
+	fixture.run("claude", "PostToolUse", `,"agent_id":"helper"`)
+
+	fixture.run("claude", "PostToolUse", "")
 
 	if output := fixture.output.String(); !strings.Contains(output, mailbox) {
 		t.Fatalf("output = %s", output)
