@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs ase and apl in a cloud environment, and sets up the agents there. As the environment's setup script:
-#   curl -fsSL --retry 3 --connect-timeout 20 --max-time 60 https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh || true
+#   curl -fsSL --retry 2 --max-time 20 https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh || true
 # A setup script that fails stops the session, so a problem is only reported.
 
 # Everything runs from main, called on the last line, so a download that is cut off runs nothing.
