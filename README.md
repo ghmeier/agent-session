@@ -89,6 +89,76 @@ Traffic between devices is encrypted, and the relay cannot read it.
 
 ### Cloud sessions
 
+For a machine that starts fresh each time, use a **setup-only secret**. The agent can send, receive and reply as
+usual. It gets a device key and a proof that expires 24 hours after setup. It does not need the credential that
+authorizes other machines.
+
+#### Configure your personal devices once
+
+Set an HTTPS relay as above. One personal device is enough. To keep working when your laptop sleeps, pair a second
+personal device with a one-time invitation and use the same relay on both. On the laptop run `ase device hub desktop`.
+On the desktop run `ase device hub laptop`. Substitute the names from `ase device`. Only designate machines you trust
+to authorize cloud sessions. For more hubs, pair and trust them with each other.
+
+On one hub, create a credential for each cloud environment. For example, run
+
+```bash
+ase device invite --reusable --name codex
+```
+
+Save the printed code immediately. The hub keeps only a public verification key for it. Leave the hubs online together
+until `ase device` lists the environment on each one. The credential includes the current set of hubs. To change that set,
+revoke and reissue the credential. Removing a hub locally revokes the environments that include it on this device.
+Revoke on all hubs before unpairing a hub, since it will no longer receive updates after removal.
+
+#### Configure the cloud environment once
+
+Use a trusted setup step that runs separately for **each new machine**, with the code as a setup-only secret named
+`ASE_ENROLL`. Never put it in an agent's runtime variables. Allow the relay host. Do not cache the resulting state
+or include it in a machine image. A snapshot taken after setup would copy the device identity. If your provider only
+runs setup when building a shared image, use a separate trusted per-instance step or leave cloud enrollment disabled.
+
+With trusted builds of `ase` and `ase-link` installed, run the following before starting any agents or repository code.
+Use a new state directory, shared between setup and the agent on that machine only.
+
+```sh
+set -e
+ase device bootstrap
+unset ASE_ENROLL
+ase setup --yes
+```
+
+The bundled `scripts/cloud.sh` also runs bootstrap when given this secret. Use a matching version of the installer and
+binaries. The convenience installer reports failures and continues. For mandatory enrollment use the setup step above
+so a bootstrap failure stops setup. A shell's `unset` cannot remove a variable from a parent process.
+
+The machine can start offline. It tries the configured hubs every minute until connected, and uses the existing one-hop
+message routing. Keep clocks synchronized. An active device cannot extend its deadline by reconnecting. After 24 hours
+use a fresh machine with a new trusted setup. The relay token remains available to the connector and is separate from
+the enrollment credential.
+
+#### Inspect or revoke
+
+```bash
+ase device                 # environments and device deadlines
+ase device events          # last 128 local membership events, with refusals sampled
+ase device revoke codex    # invalidate this credential and its cloud devices
+```
+
+Other trusted hubs learn revocations when they synchronize. An isolated hub can still accept proofs until it learns of
+revocation. For immediate containment, revoke on each hub and isolate any offline hub before reconnecting it.
+Removing a single device blocks that identity locally. Revoke the environment to invalidate its setup secret.
+
+#### Migrating from ASE_JOIN
+
+Remove `ASE_JOIN` from runtime variables and revoke its old code with `ase device revoke` on the issuing machine.
+Named credentials and the old code are independent. Upgrade every hub before enrolling new devices and revoke named
+memberships before downgrading. Older versions do not enforce their deadlines.
+
+#### Legacy cloud setup
+
+The following mode leaves a reusable invitation available to the running agent. Prefer setup-only secrets where supported.
+
 A cloud session runs on a machine that is new each time. To pair every one of them with your computer by itself, set a
 relay on your computer and print a code that can be used again:
 

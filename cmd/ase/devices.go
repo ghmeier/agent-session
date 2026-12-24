@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	nodeserver "github.com/ghmeier/agent-session/internal/node"
 	"github.com/ghmeier/agent-session/internal/protocol"
@@ -17,6 +18,34 @@ func (ase program) device(ctx context.Context, arguments []string) error {
 	switch {
 	case len(arguments) == 0:
 		return ase.listDevices(ctx)
+	case len(arguments) == 4 && slices.Equal(arguments[:3], []string{"invite", "--reusable", "--name"}):
+		invitation, err := ase.node.CloudInvite(ctx, arguments[3])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(ase.output, "%s\n\nSave this once as a setup-only %s secret. Keep it out of agent environments and cached images.\n", invitation.Code, nodeserver.SetupSecret)
+		return nil
+	case len(arguments) == 2 && arguments[0] == "hub":
+		if err := ase.node.TrustHub(ctx, arguments[1]); err != nil {
+			return err
+		}
+		fmt.Fprintln(ase.output, "Trusted as a hub. Configure the other device to trust this one too.")
+		return nil
+	case len(arguments) == 2 && arguments[0] == "revoke":
+		if err := ase.node.RevokeCloud(ctx, arguments[1]); err != nil {
+			return err
+		}
+		fmt.Fprintln(ase.output, "Revoked here. Other hubs apply the change when they synchronize.")
+		return nil
+	case slices.Equal(arguments, []string{"events"}):
+		list, err := ase.node.Devices(ctx)
+		if err != nil {
+			return err
+		}
+		for _, e := range list.Events {
+			fmt.Fprintf(ase.output, "%s  %s  %s  %s\n", e.At.Format(time.RFC3339), e.Action, e.Environment, e.Device)
+		}
+		return nil
 	case slices.Equal(arguments, []string{"invite", "--reusable"}):
 		invitation, err := ase.node.Invite(ctx, protocol.InviteRequest{Reusable: true})
 		if err != nil {
@@ -75,6 +104,9 @@ func (ase program) listDevices(ctx context.Context) error {
 		return err
 	}
 	fmt.Fprintf(ase.output, "This device: %s\nRelay: %s\n", list.Name, cmp.Or(withoutToken(list.Relay), "none, so devices connect on the same network only"))
+	if len(list.Environments) > 0 {
+		fmt.Fprintln(ase.output, "Cloud environments:", strings.Join(list.Environments, ", "))
+	}
 	if len(list.Devices) == 0 {
 		fmt.Fprintln(ase.output, "\nNo devices are paired. ase device invite prints a code to pair one.")
 		return nil
@@ -83,7 +115,7 @@ func (ase program) listDevices(ctx context.Context) error {
 	table := tabwriter.NewWriter(ase.output, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "\nDEVICE\tSTATUS\tPAIRED WITH")
 	for _, paired := range list.Devices {
-		if paired.Temporary && !paired.Reachable {
+		if paired.Temporary && !paired.Reachable && paired.Environment == "" {
 			away = append(away, paired.Name)
 			continue
 		}
@@ -108,6 +140,12 @@ func reachability(device protocol.Device) string {
 }
 
 func pairing(device protocol.Device) string {
+	if device.Hub {
+		return "trusted hub"
+	}
+	if device.Environment != "" {
+		return device.Environment + " until " + device.Expires.UTC().Format(time.RFC3339)
+	}
 	if device.Through != "" {
 		return "reached through " + device.Through
 	}

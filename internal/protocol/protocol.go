@@ -1,6 +1,10 @@
 package protocol
 
-import "time"
+import (
+	"time"
+
+	"github.com/ghmeier/agent-session/internal/enrollment"
+)
 
 type Status string
 
@@ -92,6 +96,7 @@ type Greeting struct {
 }
 
 type DeviceStatus struct {
+	Grants []enrollment.Grant `json:"grants,omitempty"`
 	Route
 	Sessions  []Session `json:"sessions"`
 	Mailboxes []string  `json:"mailboxes,omitempty"`
@@ -126,16 +131,33 @@ type Invitation struct {
 	Code string `json:"code"`
 }
 
+type CloudRequest struct {
+	Proof enrollment.Proof `json:"proof"`
+	Route
+}
+
+type Event struct {
+	At          time.Time `json:"at"`
+	Action      string    `json:"action"`
+	Environment string    `json:"environment"`
+	Device      string    `json:"device,omitempty"`
+}
+
 type Device struct {
-	Name      string `json:"name"`
-	Reachable bool   `json:"reachable"`
-	Temporary bool   `json:"temporary,omitempty"`
-	Reusable  bool   `json:"reusable,omitempty"`
-	Through   string `json:"through,omitempty"`
+	Hub         bool      `json:"hub,omitempty"`
+	Environment string    `json:"environment,omitempty"`
+	Expires     time.Time `json:"expires,omitzero"`
+	Name        string    `json:"name"`
+	Reachable   bool      `json:"reachable"`
+	Temporary   bool      `json:"temporary,omitempty"`
+	Reusable    bool      `json:"reusable,omitempty"`
+	Through     string    `json:"through,omitempty"`
 }
 
 type DeviceList struct {
-	Name    string   `json:"name"`
-	Relay   string   `json:"relay,omitempty"`
-	Devices []Device `json:"devices"`
+	Environments []string `json:"environments,omitempty"`
+	Events       []Event  `json:"events,omitempty"`
+	Name         string   `json:"name"`
+	Relay        string   `json:"relay,omitempty"`
+	Devices      []Device `json:"devices"`
 }

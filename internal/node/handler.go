@@ -31,6 +31,13 @@ func (node *Node) LocalHandler() http.Handler {
 		return node.mailboxes(request), nil
 	})
 	handle(mux, "devices", func(context.Context, nothing) (protocol.DeviceList, error) { return node.listDevices(), nil })
+	handle(mux, "hub", func(_ context.Context, d protocol.Device) (nothing, error) { return nothing{}, node.trustHub(d.Name) })
+	handle(mux, "cloud-invite", func(_ context.Context, d protocol.Device) (protocol.Invitation, error) {
+		return node.cloudInvite(d.Name)
+	})
+	handle(mux, "cloud-revoke", func(_ context.Context, d protocol.Device) (nothing, error) {
+		return nothing{}, node.revokeCloud(d.Name)
+	})
 	handle(mux, "invite", func(_ context.Context, request protocol.InviteRequest) (protocol.Invitation, error) {
 		if request.Reusable {
 			return node.inviteReusably()
@@ -56,14 +63,14 @@ func (node *Node) LocalHandler() http.Handler {
 
 func (node *Node) PeerHandler(id string) http.Handler {
 	mux := http.NewServeMux()
+	handle(mux, "enroll", func(_ context.Context, r protocol.CloudRequest) (protocol.PairAnswer, error) {
+		return node.enroll(id, r)
+	})
 	handle(mux, "pair", func(_ context.Context, request protocol.PairRequest) (protocol.PairAnswer, error) {
 		return node.pair(id, request)
 	})
 	handle(mux, "greet", func(_ context.Context, greeting protocol.Greeting) (protocol.DeviceStatus, error) {
-		if _, paired := node.nameOf(id); !paired {
-			return protocol.DeviceStatus{}, errNotPaired
-		}
-		return node.greeted(id, greeting), nil
+		return node.greeted(id, greeting)
 	})
 	handle(mux, "send", func(_ context.Context, message protocol.Message) (protocol.SendResult, error) {
 		return protocol.SendResult{}, node.acceptFromDevice(id, message)

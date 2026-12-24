@@ -17,10 +17,13 @@ type sharedDevice struct {
 }
 
 func (node *Node) devicesToShareWith(id string) []protocol.SharedDevice {
+	if node.ticket != nil {
+		return nil
+	}
 	var shared []protocol.SharedDevice
 	for _, device := range node.state.Devices {
 		status, connected := node.remote[device.ID]
-		if device.ID == id || !connected || !status.AcceptsPassedOn {
+		if device.expired(node.now()) || device.ID == id || !connected || !status.AcceptsPassedOn {
 			continue
 		}
 		shared = append(shared, protocol.SharedDevice{
@@ -42,6 +45,9 @@ func (node *Node) sharedDevices() []sharedDevice {
 	var devices []sharedDevice
 	seen := map[string]bool{}
 	for _, paired := range node.state.Devices {
+		if paired.expired(node.now()) || paired.Temporary {
+			continue
+		}
 		for _, shared := range node.remote[paired.ID].Shared {
 			if seen[shared.ID] || !node.mayComeThroughAnother(shared.ID) {
 				continue
@@ -139,7 +145,8 @@ func (node *Node) acceptFromDevice(id string, message protocol.Message) error {
 	if passedOnAlready {
 		node.mutex.Lock()
 		removed := slices.Contains(node.state.Removed, origin.DeviceID)
-		allowed := node.mayComeThroughAnother(origin.DeviceID)
+		via := node.active(id)
+		allowed := via != nil && !via.Temporary && node.mayComeThroughAnother(origin.DeviceID)
 		if allowed {
 			message.From.Device, message.From.DeviceID = node.sharedName(origin.DeviceID, origin.Device), origin.DeviceID
 			message.From.Through, message.From.ThroughID = name, id
@@ -158,10 +165,10 @@ func (node *Node) acceptFromDevice(id string, message protocol.Message) error {
 func (node *Node) canAnswer(sender protocol.Sender) bool {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
-	if sender.DeviceID == "" || node.state.device(withID(sender.DeviceID)) != nil {
+	if sender.DeviceID == "" || node.active(sender.DeviceID) != nil {
 		return true
 	}
-	return node.mayComeThroughAnother(sender.DeviceID) && node.state.device(withID(sender.ThroughID)) != nil
+	return node.mayComeThroughAnother(sender.DeviceID) && node.active(sender.ThroughID) != nil
 }
 
 func (node *Node) passOnFor(interval time.Duration) {

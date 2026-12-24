@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ghmeier/agent-session/internal/client"
+	"github.com/ghmeier/agent-session/internal/enrollment"
 	"github.com/ghmeier/agent-session/internal/process"
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
@@ -31,6 +32,8 @@ const (
 )
 
 type state struct {
+	Grants    []enrollment.Grant `json:"grants,omitempty"`
+	Events    []protocol.Event   `json:"events,omitempty"`
 	Devices   []Device           `json:"devices,omitempty"`
 	Relay     string             `json:"relay,omitempty"`
 	Reusable  string             `json:"reusable_secret,omitempty"`
@@ -47,8 +50,10 @@ type Node struct {
 	running func() (process.Table, error)
 	now     func() time.Time
 
+	ticket       *enrollment.Ticket
 	standingCode string
 	lastJoinTry  time.Time
+	lastRefusal  time.Time
 
 	lastRequest atomic.Int64
 	joining     atomic.Int64
@@ -72,6 +77,14 @@ func New(device, directory string) (*Node, error) {
 		device: device, path: filepath.Join(directory, "state.json"), network: &link{directory: directory},
 		remote: map[string]protocol.DeviceStatus{}, sharedNames: map[string]string{}, toPassOn: make(chan struct{}, 1), inboxReads: map[string]time.Time{}, told: map[string]bool{},
 		running: process.Running, now: time.Now, waiters: map[string]int{}, changed: make(chan struct{}),
+	}
+	ticket, err := readTicket(directory)
+	if err != nil {
+		return nil, err
+	}
+	node.ticket = ticket
+	if ticket != nil {
+		node.state.Relay = ticket.Relay
 	}
 	content, err := os.ReadFile(node.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -173,7 +186,9 @@ func (node *Node) sessions() []protocol.Session {
 func (node *Node) knownSessions() []protocol.Session {
 	sessions := slices.Clone(node.state.Sessions)
 	for _, device := range node.state.Devices {
-		sessions = append(sessions, node.remote[device.ID].Sessions...)
+		if !device.expired(node.now()) {
+			sessions = append(sessions, node.remote[device.ID].Sessions...)
+		}
 	}
 	for _, device := range node.sharedDevices() {
 		sessions = append(sessions, device.Sessions...)
@@ -184,7 +199,7 @@ func (node *Node) knownSessions() []protocol.Session {
 func (node *Node) nameOf(id string) (name string, paired bool) {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
-	if device := node.state.device(withID(id)); device != nil {
+	if device := node.active(id); device != nil {
 		return device.Name, true
 	}
 	return "", false
@@ -221,7 +236,7 @@ func (node *Node) locateMailbox(target string) (mailbox, deviceID string, err er
 		return mailbox, "", nil
 	}
 	for _, paired := range node.devices() {
-		if sameDevice(device, paired.Name) {
+		if !paired.expired(node.now()) && sameDevice(device, paired.Name) {
 			return mailbox, paired.ID, nil
 		}
 	}
@@ -258,6 +273,12 @@ func (node *Node) accept(message protocol.Message) error {
 	}
 	message.From.Description = oneLine(message.From.Description, descriptionLimit)
 	return node.change(func(state *state) error {
+		if message.From.DeviceID != "" {
+			peer := cmp.Or(message.From.ThroughID, message.From.DeviceID)
+			if node.active(peer) == nil || (message.DeviceID != "" && node.active(message.DeviceID) == nil) {
+				return errNotPaired
+			}
+		}
 		if !state.has(message.ID) {
 			state.Pending = append(state.Pending, message)
 		}
@@ -311,10 +332,16 @@ func (node *Node) chooseDevice(message, destination string) (chosen Device, foun
 		return Device{}, false
 	}
 	pending := &node.state.Pending[index]
-	device, through := node.state.device(withID(destination)), ""
+	if pending.From.DeviceID != "" && node.active(pending.From.DeviceID) == nil {
+		return Device{}, false
+	}
+	device, through := node.active(destination), ""
 	if device == nil && pending.From.DeviceID == "" {
 		through = cmp.Or(pending.ThroughID, node.sharedBy(destination))
-		device = node.state.device(withID(through))
+		if _, online := node.remote[through]; !online {
+			through = cmp.Or(node.sharedBy(destination), through)
+		}
+		device = node.active(through)
 	}
 	if device == nil {
 		return Device{}, false
@@ -383,6 +410,9 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 	for _, message := range node.state.Pending {
 		candidates := known
 		if message.From.DeviceID != "" {
+			if node.active(cmp.Or(message.From.ThroughID, message.From.DeviceID)) == nil {
+				continue
+			}
 			candidates = node.state.Sessions
 		}
 		if recipient, found := message.Recipient(candidates); message.DeviceID == "" && found && recipient.ID == id {
@@ -419,6 +449,9 @@ func (node *Node) openMailboxes() []string {
 	defer node.mutex.Unlock()
 	open := node.ownMailboxes()
 	for _, device := range node.state.Devices {
+		if device.expired(node.now()) {
+			continue
+		}
 		for _, mailbox := range node.remote[device.ID].Mailboxes {
 			open = append(open, mailbox+"@"+device.Name)
 		}
@@ -455,6 +488,9 @@ func (node *Node) inbox(mailbox string) []protocol.Message {
 	node.inboxReads[mailbox] = node.now()
 	messages := []protocol.Message{}
 	for _, message := range node.state.Pending {
+		if message.From.DeviceID != "" && node.active(cmp.Or(message.From.ThroughID, message.From.DeviceID)) == nil {
+			continue
+		}
 		if message.Target == mailbox && message.DeviceID == "" {
 			messages = append(messages, message)
 		}
@@ -506,8 +542,13 @@ func (node *Node) maintain(ctx context.Context) (sessions int, err error) {
 			return nil
 		})
 	}
+	node.expireMemberships()
 	node.forgetTemporaryDevices()
-	node.joinStandingDevice(ctx)
+	if node.ticket != nil {
+		node.joinHubs(ctx)
+	} else {
+		node.joinStandingDevice(ctx)
+	}
 	node.refreshDevices(ctx)
 	node.forward(ctx)
 	return len(node.ownSessions()), err

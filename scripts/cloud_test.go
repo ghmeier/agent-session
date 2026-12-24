@@ -293,3 +293,24 @@ func (environment environment) setupLine() string {
 	environment.Fatal("the README has no setup line")
 	return ""
 }
+
+func TestCloudEnrollmentSecretGoesOnlyToBootstrap(t *testing.T) {
+	env := newEnvironment(t)
+	env.variables = []string{"ASE_ENROLL=setup-secret"}
+	env.write(filepath.Join(env.tools, "curl"), strings.Replace(fakeCurl, "#!/bin/sh", `#!/bin/sh
+[ -z "$ASE_ENROLL" ] || exit 9`, 1))
+	program := `#!/bin/sh
+if [ "$1 $2" = "device bootstrap" ]; then
+ [ "$ASE_ENROLL" = setup-secret ] && [ -z "$ASE_JOIN" ] || exit 1
+ echo bootstrap >> "$CALLS"
+ exit
+fi
+[ -z "$ASE_ENROLL" ] || exit 2
+` + fakeProgram
+	env.publishProgram(archiveName, program)
+	env.variables = append(env.variables, "FAKE_PROGRAM="+program)
+	problems, err := env.run(env.script())
+	if err != nil || problems != "" || env.setups() != "bootstrap\n"+aseCall+aplCall {
+		t.Fatalf("setup failed: %v %s %s", err, problems, env.setups())
+	}
+}

@@ -40,8 +40,11 @@ const (
 )
 
 type Device struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	Hub        bool      `json:"hub,omitempty"`
+	Enrollment string    `json:"enrollment,omitempty"`
+	Expires    time.Time `json:"expires,omitzero"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
 	protocol.Route
 	Temporary bool      `json:"temporary,omitempty"`
 	Reusable  bool      `json:"reusable,omitempty"`
@@ -107,9 +110,21 @@ func (node *Node) listDevices() protocol.DeviceList {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
 	list := protocol.DeviceList{Name: node.device, Relay: node.state.Relay, Devices: []protocol.Device{}}
+	list.Events = slices.Clone(node.state.Events)
+	for _, g := range node.state.Grants {
+		if !g.Revoked {
+			list.Environments = append(list.Environments, g.Name)
+		}
+	}
 	for _, device := range node.state.Devices {
+		if device.expired(node.now()) {
+			continue
+		}
 		_, reachable := node.remote[device.ID]
-		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: reachable, Temporary: device.Temporary, Reusable: device.Reusable})
+		list.Devices = append(list.Devices, protocol.Device{
+			Hub: device.Hub, Environment: node.environment(device.Enrollment), Expires: device.Expires,
+			Name: device.Name, Reachable: reachable, Temporary: device.Temporary, Reusable: device.Reusable,
+		})
 	}
 	for _, device := range node.sharedDevices() {
 		list.Devices = append(list.Devices, protocol.Device{Name: device.Name, Reachable: true, Through: device.through})
@@ -118,6 +133,9 @@ func (node *Node) listDevices() protocol.DeviceList {
 }
 
 func (node *Node) invite() (protocol.Invitation, error) {
+	if node.ticket != nil {
+		return protocol.Invitation{}, errCloud
+	}
 	node.joining.Add(1)
 	defer node.joining.Add(-1)
 	id, err := node.startNetwork()
@@ -133,6 +151,9 @@ func (node *Node) invite() (protocol.Invitation, error) {
 }
 
 func (node *Node) inviteReusably() (protocol.Invitation, error) {
+	if node.ticket != nil {
+		return protocol.Invitation{}, errCloud
+	}
 	if node.relay() == "" {
 		return protocol.Invitation{}, errors.New("a reusable code needs a relay, because this device's addresses change; set one with ase device relay <url>")
 	}
@@ -160,7 +181,7 @@ func (node *Node) revoke() error {
 	return node.change(func(state *state) error {
 		state.Reusable = ""
 		for _, device := range slices.Clone(state.Devices) {
-			if device.Temporary {
+			if device.Temporary && device.Enrollment == "" {
 				node.remove(state, device.ID)
 			}
 		}
@@ -171,7 +192,7 @@ func (node *Node) revoke() error {
 func (node *Node) acceptsNewDevices() bool {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
-	return node.state.Reusable != ""
+	return node.state.Reusable != "" || node.hasCloud()
 }
 
 func (node *Node) forgetTemporaryDevices() {
@@ -259,6 +280,9 @@ func (node *Node) openInvitations() []invitation {
 }
 
 func (node *Node) join(ctx context.Context, code string) (protocol.Device, error) {
+	if node.ticket != nil {
+		return protocol.Device{}, errCloud
+	}
 	id, secret, route, err := decodeInvitation(code)
 	if err != nil {
 		return protocol.Device{}, err
@@ -317,6 +341,9 @@ func (node *Node) addDevice(device Device) (name string, err error) {
 		device.Name = "device"
 	}
 	err = node.change(func(state *state) error {
+		if known := state.device(withID(device.ID)); known != nil && (known.Enrollment != "" || known.Hub) {
+			return errors.New("remove this device before pairing it again")
+		}
 		if known := state.device(withID(device.ID)); known != nil && !known.Temporary {
 			device.Temporary = false
 		}
@@ -342,7 +369,15 @@ func (node *Node) removeDevice(name string) error {
 			}
 			return fmt.Errorf("no paired device is named %s", name)
 		}
-		node.remove(state, device.ID)
+		removedID := device.ID
+		if device.Hub {
+			for i, g := range state.Grants {
+				if slices.Contains(g.Hubs, removedID) {
+					node.revokeGrant(&state.Grants[i])
+				}
+			}
+		}
+		node.remove(state, removedID)
 		return nil
 	})
 }
@@ -398,7 +433,7 @@ func (node *Node) startNetworkWith(relay string) (id string, err error) {
 	if err == nil {
 		node.mutex.Lock()
 		node.id = id
-		if node.standingCode != "" {
+		if node.standingCode != "" || node.ticket != nil {
 			node.rename(cloudName + id[:cloudNameLength])
 		}
 		node.mutex.Unlock()
@@ -424,7 +459,7 @@ func (node *Node) keepConnected() error {
 	defer node.connecting.Unlock()
 	node.mutex.Lock()
 	node.invitations = node.openInvitations()
-	needed := len(node.state.Devices) > 0 || len(node.invitations) > 0 || node.state.Reusable != "" || node.joining.Load() > 0
+	needed := len(node.state.Devices) > 0 || len(node.invitations) > 0 || node.state.Reusable != "" || node.hasCloud() || node.joining.Load() > 0
 	relay := node.state.Relay
 	node.mutex.Unlock()
 	if !needed {
@@ -444,7 +479,7 @@ func (node *Node) refreshDevices(ctx context.Context) {
 	route := node.route()
 	var group sync.WaitGroup
 	for _, device := range node.devices() {
-		if device.Temporary && node.now().Sub(device.LastSeen) > absentAfter {
+		if device.expired(node.now()) || device.Temporary && node.now().Sub(device.LastSeen) > absentAfter {
 			node.mutex.Lock()
 			delete(node.remote, device.ID)
 			node.mutex.Unlock()
@@ -454,12 +489,17 @@ func (node *Node) refreshDevices(ctx context.Context) {
 			status, err := node.peer(device).Greet(ctx, protocol.Greeting{Route: route})
 			node.mutex.Lock()
 			defer node.mutex.Unlock()
-			if node.state.device(withID(device.ID)) == nil {
+			if node.active(device.ID) == nil {
 				return
 			}
 			if err != nil {
 				delete(node.remote, device.ID)
 				return
+			}
+			node.mergeGrants(device.ID, status.Grants)
+			status.Grants = nil
+			if device.Temporary {
+				status.Shared = nil
 			}
 			node.learnRoute(device.ID, status.Route)
 			for index := range status.Sessions {
@@ -473,19 +513,22 @@ func (node *Node) refreshDevices(ctx context.Context) {
 	group.Wait()
 }
 
-func (node *Node) greeted(id string, greeting protocol.Greeting) protocol.DeviceStatus {
+func (node *Node) greeted(id string, greeting protocol.Greeting) (protocol.DeviceStatus, error) {
 	route := node.route()
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
+	if node.active(id) == nil {
+		return protocol.DeviceStatus{}, errNotPaired
+	}
 	node.learnRoute(id, greeting.Route)
 	if device := node.state.device(withID(id)); device != nil && device.Temporary && node.now().Sub(device.LastSeen) > seenPrecision {
 		device.LastSeen = node.now()
 		node.save()
 	}
 	return protocol.DeviceStatus{
-		Route: route, Sessions: withoutPlaces(node.state.Sessions), Mailboxes: node.ownMailboxes(),
+		Grants: node.grantsFor(id), Route: route, Sessions: withoutPlaces(node.state.Sessions), Mailboxes: node.ownMailboxes(),
 		AcceptsPassedOn: true, Shared: node.devicesToShareWith(id),
-	}
+	}, nil
 }
 
 func (node *Node) learnRoute(id string, route protocol.Route) {

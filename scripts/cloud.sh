@@ -5,7 +5,10 @@
 
 # Everything runs from main, called on the last line, so a download that is cut off runs nothing.
 main() {
-	unset ASE_JOIN
+	# Keep the secret away from downloads, installers and unrelated subprocesses.
+	unset ase_credential
+	ase_credential=${ASE_ENROLL-}
+	unset ASE_JOIN ASE_ENROLL
 	export GIT_TERMINAL_PROMPT=0
 	# Claude Code does not keep the result of a setup script that takes more than about 5 minutes.
 	seconds_for_each_tool=110
@@ -22,6 +25,7 @@ main() {
 	if mkdir -p "$programs" && downloads=$(mktemp -d); then
 		trap 'rm -rf "$downloads"' EXIT
 		set_up_ase </dev/null
+		unset ase_credential
 		set_up_apl </dev/null
 	else
 		problem "nothing was installed"
@@ -33,6 +37,8 @@ set_up_ase() {
 	deadline=$(($(date +%s) + seconds_for_each_tool))
 	if ! install_ase; then
 		problem "installing ase failed"
+	elif [ -n "$ase_credential" ] && ! ASE_ENROLL="$ase_credential" "$programs/ase" device bootstrap; then
+		problem "cloud enrollment failed"
 	elif ! limited "$programs/ase" setup --yes; then
 		problem "ase setup --yes failed"
 	fi

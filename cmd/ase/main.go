@@ -35,6 +35,9 @@ func main() {
 }
 
 func run(arguments []string) (int, error) {
+	if !slices.Equal(arguments, []string{"device", "bootstrap"}) {
+		os.Unsetenv(nodeserver.SetupSecret)
+	}
 	if len(arguments) == 0 || isHelp(arguments[0]) || len(arguments) == 1 && arguments[0] == "help" {
 		fmt.Print(usage)
 		return 0, nil
@@ -61,6 +64,12 @@ func run(arguments []string) (int, error) {
 	directory, err := client.StateDirectory()
 	if err != nil {
 		return 1, err
+	}
+	if command == "device" && slices.Equal(rest, []string{"bootstrap"}) {
+		if err := nodeserver.Bootstrap(directory, os.Getenv(nodeserver.SetupSecret)); err != nil {
+			return 1, err
+		}
+		return 0, nil
 	}
 	ctx := context.Background()
 	ase := program{node: client.Local(directory), input: os.Stdin, output: os.Stdout}
