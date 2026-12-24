@@ -169,10 +169,9 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 	output := struct {
 		Sessions []listed `json:"sessions"`
 	}{Sessions: []listed{}}
-	here, _ := os.Hostname()
 	for _, session := range sessions {
 		name := describe(session)
-		if session.Device != here {
+		if session.DeviceID != "" {
 			name += ", " + session.Device
 		}
 		output.Sessions = append(output.Sessions, listed{

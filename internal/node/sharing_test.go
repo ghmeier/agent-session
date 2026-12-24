@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/protocol"
@@ -333,5 +334,55 @@ func TestARefusedMessageDoesNotHoldUpTheOthers(t *testing.T) {
 
 	if messages := inbox(t, shared.laptop, "@opr"); len(messages) != 1 || !strings.Contains(messages[0].Text, "Accepted") {
 		t.Fatalf("messages = %+v", messages)
+	}
+}
+
+func TestAMachineThatJoinsByItselfHasTheSameNameOnEveryDevice(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	code := inviteReusably(t, laptop)
+	firstNode, first := fabric.add(t, "vm")
+	secondNode, second := fabric.add(t, "other")
+	secondNode.device = "vm"
+	register(t, first, "early", "issue-12")
+	firstNode.standingCode, secondNode.standingCode = code, code
+	maintain(t, firstNode, secondNode, laptopNode, firstNode)
+	register(t, second, "worker", "issue-34")
+	maintain(t, laptopNode, firstNode)
+
+	firstName, secondName := nameAfterJoining("vm"), nameAfterJoining("other")
+	here, there := sessionsOn(t, laptop), sessionsOn(t, first)
+
+	if names := deviceNames(laptopNode); !slices.Equal(names, []string{firstName, secondName}) {
+		t.Errorf("the laptop's devices = %q", names)
+	}
+	if here["early"].Device != firstName || there["early"].Device != firstName {
+		t.Errorf("the first session is on %q and %q", here["early"].Device, there["early"].Device)
+	}
+	if here["worker"].Device != secondName || there["worker"].Device != secondName {
+		t.Errorf("the second session is on %q and %q", here["worker"].Device, there["worker"].Device)
+	}
+}
+
+func TestBothSidesKnowTheReusableCodeButOnlyTheInviterForgets(t *testing.T) {
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	desktopNode, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	cloudNode, _ := fabric.add(t, "cloud")
+	cloudNode.standingCode = inviteReusably(t, laptop)
+	maintain(t, cloudNode)
+
+	onCloud, onDesktop := cloudNode.listDevices().Devices[0], desktopNode.listDevices().Devices[0]
+	onLaptop := laptopNode.listDevices().Devices[1]
+	fabric.reachable.Store(false)
+	cloudNode.now = func() time.Time { return time.Now().Add(messageLifetime + time.Hour) }
+	maintain(t, cloudNode)
+
+	if !onCloud.Reusable || onCloud.Temporary || !onLaptop.Reusable || !onLaptop.Temporary || onDesktop.Reusable {
+		t.Errorf("on the cloud %+v, on the laptop %+v, on the desktop %+v", onCloud, onLaptop, onDesktop)
+	}
+	if names := deviceNames(cloudNode); !slices.Equal(names, []string{"laptop"}) {
+		t.Errorf("after 7 days the cloud knows %q", names)
 	}
 }

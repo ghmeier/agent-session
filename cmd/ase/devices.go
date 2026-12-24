@@ -111,7 +111,7 @@ func pairing(device protocol.Device) string {
 	if device.Through != "" {
 		return "reached through " + device.Through
 	}
-	if device.Temporary {
+	if device.Reusable || device.Temporary {
 		return "the reusable code"
 	}
 	return "a one-time code"

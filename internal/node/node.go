@@ -215,7 +215,7 @@ func (node *Node) send(ctx context.Context, message protocol.Message) (protocol.
 func (node *Node) locateMailbox(target string) (mailbox, deviceID string, err error) {
 	name, device, elsewhere := strings.Cut(target[1:], "@")
 	mailbox = "@" + name
-	if !elsewhere || sameDevice(device, node.device) {
+	if !elsewhere || sameDevice(device, node.name()) {
 		return mailbox, "", nil
 	}
 	for _, paired := range node.devices() {

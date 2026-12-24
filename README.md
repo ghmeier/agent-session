@@ -98,7 +98,7 @@ ase device invite --reusable
 In the cloud environment's settings, put the code in the variable `ASE_JOIN` and allow the relay's host. Its setup
 script has to put `ase` and `ase-link` on the `PATH` and run `ase setup --yes`. Each new session then joins when it
 starts, and tries every minute while your computer is asleep. Your computer forgets it after 7 days without contact.
-Cloud sessions reach each other through your computer.
+Cloud sessions reach each other through your computer. Each is named after its id, such as `cloud-3f2a`.
 
 Keep the code private. `ase device revoke` ends it and unpairs what joined with it.
 

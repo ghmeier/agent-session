@@ -143,11 +143,12 @@ func TestASessionReachedThroughAnotherDeviceNamesBoth(t *testing.T) {
 	}
 }
 
-func TestADeviceReachedThroughAnotherIsNotShownAsPairedWithACode(t *testing.T) {
+func TestDevicesAreListedWithTheWayTheyWerePaired(t *testing.T) {
 	direct := protocol.Device{Name: "vm", Reachable: true}
 	shared := protocol.Device{Name: "vm-2", Reachable: true, Through: "laptop"}
+	reusable := protocol.Device{Name: "desktop", Reachable: true, Reusable: true}
 
-	if pairing(direct) != "a one-time code" || pairing(shared) != "reached through laptop" {
-		t.Fatalf("direct %q, shared %q", pairing(direct), pairing(shared))
+	if pairing(direct) != "a one-time code" || pairing(shared) != "reached through laptop" || pairing(reusable) != "the reusable code" {
+		t.Fatalf("direct %q, shared %q, reusable %q", pairing(direct), pairing(shared), pairing(reusable))
 	}
 }

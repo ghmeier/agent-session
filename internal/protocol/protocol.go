@@ -109,7 +109,8 @@ type PairRequest struct {
 }
 
 type PairAnswer struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	Reusable bool   `json:"reusable,omitempty"`
 }
 
 type InviteRequest struct {
@@ -124,6 +125,7 @@ type Device struct {
 	Name      string `json:"name"`
 	Reachable bool   `json:"reachable"`
 	Temporary bool   `json:"temporary,omitempty"`
+	Reusable  bool   `json:"reusable,omitempty"`
 	Through   string `json:"through,omitempty"`
 }
 
