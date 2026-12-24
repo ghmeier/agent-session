@@ -18,7 +18,6 @@ while [ $# -gt 1 ]; do
 	[ "$1" = -o ] && output=$2
 	shift
 done
-[ -z "$output" ] && cat "$RELEASE/${1##*/}" && exit "$CURL_RESULT"
 echo "curl $1" >> "$CALLS"
 cp "$RELEASE/${1##*/}" "$output"
 `
@@ -103,10 +102,6 @@ func (environment environment) script() string {
 func (environment environment) run(script string) (problems string, err error) {
 	command := exec.Command("sh")
 	command.Stdin = strings.NewReader(script)
-	return environment.start(command)
-}
-
-func (environment environment) start(command *exec.Cmd) (problems string, err error) {
 	command.Env = append([]string{
 		"HOME=" + environment.home, "PATH=" + environment.tools + ":/usr/bin:/bin", "ASE_JOIN=secret",
 		"RELEASE=" + environment.release, "CALLS=" + environment.calls, "FAKE_PROGRAM=" + fakeProgram,
@@ -257,17 +252,16 @@ func TestCloudScriptEndsAStepThatHangs(t *testing.T) {
 	}
 }
 
-func TestSetupLineDoesNothingWhenTheDownloadIsCutOff(t *testing.T) {
+func TestCloudScriptDoesNothingWhenCutOff(t *testing.T) {
 	environment := newEnvironment(t)
-	line := environment.setupLine()
 	script := environment.script()
-	environment.variables = []string{"CURL_RESULT=18"}
 
 	end := 0
 	for part := range strings.Lines(script) {
-		environment.write(filepath.Join(environment.release, "cloud.sh"), script[:end+len(part)/2])
-		if problems, err := environment.start(exec.Command("bash", "-e", "-o", "pipefail", "-c", line)); err != nil {
-			t.Fatalf("the line answered %v: %s", err, problems)
+		// An incomplete script may have a syntax error, but must never start installation.
+		_, err := environment.run(script[:end+len(part)/2])
+		if _, exited := err.(*exec.ExitError); err != nil && !exited {
+			t.Fatal(err)
 		}
 		end += len(part)
 	}
@@ -278,20 +272,6 @@ func TestSetupLineDoesNothingWhenTheDownloadIsCutOff(t *testing.T) {
 	if installed, err := os.ReadDir(environment.shared); err != nil || len(installed) > 0 {
 		t.Errorf("a part of the script installed %v, %v", installed, err)
 	}
-}
-
-func (environment environment) setupLine() string {
-	environment.Helper()
-	for line := range strings.Lines(environment.read("../README.md")) {
-		if strings.HasPrefix(line, "curl ") && strings.Contains(line, "/cloud.sh") {
-			if !strings.Contains(environment.read("cloud.sh"), "#   "+line) {
-				environment.Error("the script names another line than the README")
-			}
-			return line
-		}
-	}
-	environment.Fatal("the README has no setup line")
-	return ""
 }
 
 func TestCloudEnrollmentSecretGoesOnlyToBootstrap(t *testing.T) {

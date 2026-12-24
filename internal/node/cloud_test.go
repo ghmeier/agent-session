@@ -241,32 +241,32 @@ func TestOnlyVerifierPersistsOnHub(t *testing.T) {
 	}
 }
 
-func TestLegacyAndNamedEnrollmentRevokeIndependently(t *testing.T) {
+func TestNamedAndUnnamedCredentialsRevokeIndependently(t *testing.T) {
 	f := newFabric()
 	hub, local := f.add(t, "hub")
-	legacy, _ := f.add(t, "legacy")
-	legacy.standingCode = inviteReusably(t, local)
+	unnamed, _ := f.add(t, "unnamed")
+	unnamed.standingCode = inviteReusably(t, local)
 	current, _ := cloudMachine(t, f, "current", cloudCode(t, local, "codex"))
-	maintain(t, legacy, current, hub)
+	maintain(t, unnamed, current, hub)
 	if err := local.Revoke(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := hub.nameOf(idOf("legacy")); ok {
-		t.Fatal("legacy still enrolled")
+	if _, ok := hub.nameOf(idOf("unnamed")); ok {
+		t.Fatal("unnamed still enrolled")
 	}
 	if _, ok := hub.nameOf(idOf("current")); !ok {
-		t.Fatal("legacy revoke removed a named membership")
+		t.Fatal("unnamed revoke removed a named membership")
 	}
-	legacy.standingCode = inviteReusably(t, local)
-	legacy.lastJoinTry = time.Time{}
-	maintain(t, legacy)
-	legacy.lastJoinTry = time.Time{}
-	maintain(t, legacy)
+	unnamed.standingCode = inviteReusably(t, local)
+	unnamed.lastJoinTry = time.Time{}
+	maintain(t, unnamed)
+	unnamed.lastJoinTry = time.Time{}
+	maintain(t, unnamed)
 	if err := local.RevokeCloud(t.Context(), "codex"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := hub.nameOf(idOf("legacy")); !ok {
-		t.Fatal("named revoke removed legacy device")
+	if _, ok := hub.nameOf(idOf("unnamed")); !ok {
+		t.Fatal("named revoke removed unnamed device")
 	}
 	if _, ok := hub.nameOf(idOf("current")); ok {
 		t.Fatal("named enrollment still active")

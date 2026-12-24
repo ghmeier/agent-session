@@ -51,8 +51,7 @@ func (ase program) device(ctx context.Context, arguments []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(ase.output, "%s\n\nAnyone with this code can pair until you run ase device revoke, so keep it like a password.\n"+
-			"A machine with it in the variable %s joins by itself. This device forgets it after 7 days without contact.\n", invitation.Code, nodeserver.JoinVariable)
+		fmt.Fprintf(ase.output, "%s\n\nAnyone with this code can pair until you run ase device revoke, so keep it like a password.\n", invitation.Code)
 		return nil
 	case len(arguments) == 1 && arguments[0] == "revoke":
 		if err := ase.node.Revoke(ctx); err != nil {

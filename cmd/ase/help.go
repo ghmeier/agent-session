@@ -65,8 +65,6 @@ For cloud sessions, which run on a new machine each time:
   bootstrap                       prepare a fresh cloud machine from ASE_ENROLL, before agent startup
   revoke <env>                    revoke the environment and its devices on this hub and sync to others
   events                          list recent membership changes
-  invite --reusable               legacy ASE_JOIN code, available to the running agent
-  revoke                          revoke the legacy code and its temporary devices
 `,
 	"list": `Usage: ase list
 

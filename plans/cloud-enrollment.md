@@ -17,7 +17,7 @@ The transport relay still only provides connectivity.
 2. **Enforce admission on the hub.** Match the proof to the authenticated iroh peer,
    environment and allowed hub. Check a fixed 24-hour deadline on admission and use.
    Replaying a proof cannot move the deadline. Remove expired peers and queued traffic.
-   Keep the existing ten-minute personal invitation and legacy cloud code separate.
+   Keep ten-minute personal invitations separate from cloud enrollment.
    Treat cloud peers as leaves. They can communicate via a hub but cannot introduce
    additional peers. Preserve the agent hooks and the normal send/reply workflow.
 3. **Add redundant hubs.** Pair personal devices once and explicitly designate one
@@ -32,12 +32,13 @@ The transport relay still only provides connectivity.
 5. **Verify and roll out.** Exercise proof binding, time boundaries, repeated delivery,
    sleeping hubs, partitions, stale updates, selective revocation, state recovery and
    ordinary collaboration in the Go test network. Run the race suite, vet, formatting
-   and a real connector test. Document migration before switching production environments.
+   and a real connector test. Verify setup and recovery on the actual provider.
 
 ## Operational constraints
 
-The trusted setup process must run once per fresh, uncached machine with a secret
-unavailable to agent code. A cached snapshot containing a device key clones that identity.
+Run [trusted setup](../README.md#cloud-sessions) on each fresh machine. Keep
+`ASE_ENROLL` out of agent environments and logs. A cached snapshot containing
+a device key clones that identity.
 Do not use this flow on a provider without an isolated per-instance setup boundary.
 The credential also carries relay connection information. The live device still needs the
 relay token, which does not grant membership. Rotate relay credentials separately.
@@ -61,8 +62,8 @@ tighter revocation bound. Keep optional Tailscale transport separate from enroll
 
 ## Rollout checklist
 
-- Upgrade every hub, designate trusted devices on both ends and check that the
-  issuing hub and each other hub synchronize before disconnecting the issuer.
+- Designate trusted devices on both ends. Check that every hub lists the
+  environment before disconnecting the issuer.
 - Use a test environment to check the provider's secret lifetime and cache
   behavior. Confirm a fresh device ID per machine and no enrollment secret in
   the running agent's environment.
@@ -71,5 +72,3 @@ tighter revocation bound. Keep optional Tailscale transport separate from enroll
 - Revoke the test credential, reconnect the sleeping hub and verify that each
   hub removes its test memberships. Check the local history with
   `ase device events` and confirm that unrelated environments stay connected.
-- Replace the legacy runtime variable and revoke its old invitation. Keep
-  existing personal pairings. See the [setup guide](../README.md#cloud-sessions).
