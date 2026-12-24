@@ -1,11 +1,26 @@
 #!/bin/sh
-# Installs ase and apl in a cloud environment, and sets up the agents there. As the environment's setup script:
-#   curl -fsSL --retry 2 --max-time 20 https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh || true
-# A setup script that fails stops the session, so a problem is only reported.
+# Installs ase and apl and sets up the agents in a cloud environment.
+# For ASE_ENROLL, follow the per-machine bootstrap steps in README.md.
+# Never pipe a download into a shell with a setup credential in its environment.
 
 # Everything runs from main, called on the last line, so a download that is cut off runs nothing.
 main() {
-	unset ASE_JOIN
+	# Keep the secret away from downloads, installers and unrelated subprocesses.
+	set +x
+	set +a
+	unset ase_credential
+	enrolling=${ASE_ENROLL+yes}
+	ase_credential=${ASE_ENROLL-}
+	unset ASE_JOIN ASE_ENROLL
+	if [ -n "$enrolling" ] && [ -z "$ase_credential" ]; then
+		problem "ASE_ENROLL is empty"
+		exit 1
+	fi
+	state=${AGENT_SESSION_HOME:-$HOME/.local/state/agent-session}
+	if [ -e "$state/cloud.json" ] || [ -L "$state/cloud.json" ]; then
+		problem "found cached cloud enrollment. Start with a fresh machine and uncached state"
+		exit 1
+	fi
 	export GIT_TERMINAL_PROMPT=0
 	# Claude Code does not keep the result of a setup script that takes more than about 5 minutes.
 	seconds_for_each_tool=110
@@ -21,10 +36,14 @@ main() {
 
 	if mkdir -p "$programs" && downloads=$(mktemp -d); then
 		trap 'rm -rf "$downloads"' EXIT
-		set_up_ase </dev/null
+		if ! set_up_ase </dev/null && [ -n "$enrolling" ]; then
+			exit 1
+		fi
+		unset ase_credential
 		set_up_apl </dev/null
 	else
 		problem "nothing was installed"
+		[ -n "$enrolling" ] && exit 1
 	fi
 	exit 0
 }
@@ -33,8 +52,13 @@ set_up_ase() {
 	deadline=$(($(date +%s) + seconds_for_each_tool))
 	if ! install_ase; then
 		problem "installing ase failed"
+		return 1
+	elif [ -n "$enrolling" ] && ! ASE_ENROLL="$ase_credential" "$programs/ase" device bootstrap; then
+		problem "cloud enrollment failed"
+		return 1
 	elif ! limited "$programs/ase" setup --yes; then
 		problem "ase setup --yes failed"
+		return 1
 	fi
 }
 

@@ -89,26 +89,61 @@ Traffic between devices is encrypted, and the relay cannot read it.
 
 ### Cloud sessions
 
-A cloud session runs on a machine that is new each time. To pair every one of them with your computer by itself, set a
-relay on your computer and print a code that can be used again:
+Each fresh cloud machine gets its own device key and a 24-hour proof. It can start while all your hubs are asleep.
+It tries each hub every minute until connected, then uses the usual `ase who`, `send`, and `reply` commands.
+
+#### Configure your personal devices once
+
+Set up an HTTPS relay as above. One personal device is enough. For a second hub, pair the two devices, use the same
+relay on both, and run `ase device hub desktop` on the laptop and `ase device hub laptop` on the desktop. Use the
+names from `ase device`. For more hubs, pair each one with the others and designate them on both ends.
+Only designate devices you trust to authorize cloud sessions.
+
+On one hub, create a credential for each cloud environment. For example, run
 
 ```bash
-ase device invite --reusable
+ase device invite --reusable --name codex
 ```
 
-In the cloud environment's settings, put the code in the variable `ASE_JOIN` and allow the relay's host. If you turned
-off the default hosts, also allow `github.com` and `*.githubusercontent.com`. Make this the setup script:
+Save the code immediately as a **setup-only secret** named `ASE_ENROLL`. The hub keeps only the public verification
+key. Leave the hubs online together until `ase device` lists the environment on each one. The code fixes the set of
+hubs. To change it, revoke the credential on all hubs before unpairing any of them, then issue a new one.
+
+#### Configure the cloud environment once
+
+Allow the relay host. Use a trusted setup step that runs on **each fresh machine**, before any agent or repository
+code. The provider must keep `ASE_ENROLL` out of the agent environment and logs. A setup script can only unset
+it in its own shell. Share the state directory with the agent on that machine only. Never cache it or bake it
+into an image, since that would copy the device identity.
+
+With trusted builds of `ase` and `ase-link` installed, run
+
+```sh
+set -e
+ase device bootstrap
+unset ASE_ENROLL
+ase setup --yes
+```
+
+Alternatively, the [cloud installer](scripts/cloud.sh) installs `ase` and `ase-link`, runs the setup above, and
+also tries to install [`apl`](https://github.com/ghmeier/agent-plan). Allow `github.com` and `*.githubusercontent.com`
+for downloads. Download and verify the complete script **before** supplying `ASE_ENROLL`, then run the trusted
+local copy with `sh cloud.sh`. Stop setup if it fails.
+
+Keep clocks synchronized. Reconnecting cannot extend the 24-hour deadline. After it expires, start a fresh machine.
+The connector retains the relay token, which you can rotate separately.
+
+#### Inspect or revoke
 
 ```bash
-curl -fsSL --retry 2 --max-time 20 https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh || true
+ase device                 # environments and device deadlines
+ase device events          # last 128 local membership events, with refusals sampled
+ase device revoke codex    # invalidate this credential and its cloud devices
 ```
 
-It installs `ase` and [`apl`](https://github.com/ghmeier/agent-plan), with their plugins and permissions. Each new
-session then joins when it starts, and tries every minute while your computer is asleep. Your computer forgets it after
-7 days without contact. Cloud sessions reach each other through your computer. Each is named after its id, such as
-`cloud-3f2a`.
-
-Keep the code private. `ase device revoke` ends it and unpairs what joined with it.
+Other trusted hubs learn revocations when they synchronize. An isolated hub can still accept proofs until it learns of
+revocation. For immediate containment, revoke on each hub and isolate any offline hub before reconnecting it.
+Removing a single device blocks that identity locally. Revoke the environment to invalidate its setup secret.
 
 ## Security
 

@@ -18,7 +18,6 @@ while [ $# -gt 1 ]; do
 	[ "$1" = -o ] && output=$2
 	shift
 done
-[ -z "$output" ] && cat "$RELEASE/${1##*/}" && exit "$CURL_RESULT"
 echo "curl $1" >> "$CALLS"
 cp "$RELEASE/${1##*/}" "$output"
 `
@@ -103,10 +102,6 @@ func (environment environment) script() string {
 func (environment environment) run(script string) (problems string, err error) {
 	command := exec.Command("sh")
 	command.Stdin = strings.NewReader(script)
-	return environment.start(command)
-}
-
-func (environment environment) start(command *exec.Cmd) (problems string, err error) {
 	command.Env = append([]string{
 		"HOME=" + environment.home, "PATH=" + environment.tools + ":/usr/bin:/bin", "ASE_JOIN=secret",
 		"RELEASE=" + environment.release, "CALLS=" + environment.calls, "FAKE_PROGRAM=" + fakeProgram,
@@ -257,17 +252,16 @@ func TestCloudScriptEndsAStepThatHangs(t *testing.T) {
 	}
 }
 
-func TestSetupLineDoesNothingWhenTheDownloadIsCutOff(t *testing.T) {
+func TestCloudScriptDoesNothingWhenCutOff(t *testing.T) {
 	environment := newEnvironment(t)
-	line := environment.setupLine()
 	script := environment.script()
-	environment.variables = []string{"CURL_RESULT=18"}
 
 	end := 0
 	for part := range strings.Lines(script) {
-		environment.write(filepath.Join(environment.release, "cloud.sh"), script[:end+len(part)/2])
-		if problems, err := environment.start(exec.Command("bash", "-e", "-o", "pipefail", "-c", line)); err != nil {
-			t.Fatalf("the line answered %v: %s", err, problems)
+		// An incomplete script may have a syntax error, but must never start installation.
+		_, err := environment.run(script[:end+len(part)/2])
+		if _, exited := err.(*exec.ExitError); err != nil && !exited {
+			t.Fatal(err)
 		}
 		end += len(part)
 	}
@@ -280,16 +274,77 @@ func TestSetupLineDoesNothingWhenTheDownloadIsCutOff(t *testing.T) {
 	}
 }
 
-func (environment environment) setupLine() string {
-	environment.Helper()
-	for line := range strings.Lines(environment.read("../README.md")) {
-		if strings.HasPrefix(line, "curl ") && strings.Contains(line, "/cloud.sh") {
-			if !strings.Contains(environment.read("cloud.sh"), "#   "+line) {
-				environment.Error("the script names another line than the README")
+func TestCloudEnrollmentSecretGoesOnlyToBootstrap(t *testing.T) {
+	env := newEnvironment(t)
+	env.variables = []string{"ASE_ENROLL=setup-secret", "ase_credential=old"}
+	env.write(filepath.Join(env.tools, "curl"), strings.Replace(fakeCurl, "#!/bin/sh", `#!/bin/sh
+[ -z "$ASE_ENROLL$ase_credential" ] || exit 9`, 1))
+	program := `#!/bin/sh
+[ -z "$ase_credential" ] || exit 3
+if [ "$1 $2" = "device bootstrap" ]; then
+ [ "$#" = 2 ] && [ "$ASE_ENROLL" = setup-secret ] && [ -z "$ASE_JOIN" ] || exit 1
+ echo bootstrap >> "$CALLS"
+ exit
+fi
+[ -z "$ASE_ENROLL" ] || exit 2
+` + fakeProgram
+	env.publishProgram(archiveName, program)
+	env.variables = append(env.variables, "FAKE_PROGRAM="+program)
+	problems, err := env.run(env.script())
+	if err != nil || problems != "" || env.setups() != "bootstrap\n"+aseCall+aplCall {
+		t.Fatalf("setup failed: %v %s %s", err, problems, env.setups())
+	}
+	env.write(env.calls, "")
+	problems, err = env.run("set -ax\n" + env.script())
+	if err != nil || strings.Contains(problems, "setup-secret") || env.setups() != "bootstrap\n"+aseCall+aplCall {
+		t.Fatal("shell tracing or automatic export disclosed the credential or broke setup")
+	}
+}
+
+func TestCloudEnrollmentFailureStopsSetup(t *testing.T) {
+	for _, tc := range []struct {
+		name, credential, failure, problem string
+	}{
+		{"empty", "", "", "ASE_ENROLL is empty"},
+		{"install", "setup-secret", "install", "installing ase failed"},
+		{"bootstrap", "setup-secret", "device bootstrap", "cloud enrollment failed"},
+		{"setup", "setup-secret", "setup --yes", "ase setup --yes failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := newEnvironment(t)
+			env.variables = []string{"ASE_ENROLL=" + tc.credential, "FAIL=" + tc.failure}
+			if tc.failure == "install" {
+				env.write(filepath.Join(env.release, "checksums.txt"), "")
+			} else {
+				env.publishProgram(archiveName, `#!/bin/sh
+[ "$*" = "$FAIL" ] && exit 1
+[ "$*" = "device bootstrap" ] && exit 0
+`+fakeProgram)
 			}
-			return line
+			problems, err := env.run(env.script())
+			if err == nil || !strings.Contains(problems, tc.problem) || strings.Contains(problems, "setup-secret") || env.setups() != "" {
+				t.Fatalf("wrong failure: %v, %s, setups %q", err, problems, env.setups())
+			}
+		})
+	}
+}
+
+func TestCloudInstallerRefusesCachedTicketEvenWithoutSecret(t *testing.T) {
+	for _, custom := range []bool{false, true} {
+		env := newEnvironment(t)
+		dir := filepath.Join(env.home, ".local", "state", "agent-session")
+		if custom {
+			dir = filepath.Join(env.home, "custom state")
+			env.variables = []string{"AGENT_SESSION_HOME=" + dir, "ASE_ENROLL=setup-secret"}
+		}
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "cloud.json")
+		env.write(path, "old ticket")
+		problems, err := env.run(env.script())
+		if err == nil || !strings.Contains(problems, "cached cloud enrollment") || env.read(env.calls) != "" || env.read(path) != "old ticket" {
+			t.Fatalf("expected cached state to stop installation: %v, %s, calls %q", err, problems, env.read(env.calls))
 		}
 	}
-	environment.Fatal("the README has no setup line")
-	return ""
 }

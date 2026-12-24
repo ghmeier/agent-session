@@ -1,6 +1,10 @@
 package protocol
 
-import "time"
+import (
+	"time"
+
+	"github.com/ghmeier/agent-session/internal/enrollment"
+)
 
 type Status string
 
@@ -32,7 +36,14 @@ type Session struct {
 	Mentions
 }
 
+// Membership comes from the admitting hub and follows the origin across one hop.
+type Membership struct {
+	Enrollment string    `json:"enrollment,omitempty"`
+	Expires    time.Time `json:"expires,omitzero"`
+}
+
 type Sender struct {
+	Membership
 	Session     string `json:"session,omitempty"`
 	Mailbox     string `json:"mailbox,omitempty"`
 	Device      string `json:"device,omitempty"`
@@ -43,15 +54,17 @@ type Sender struct {
 }
 
 type Message struct {
-	ID         string    `json:"id"`
-	Target     string    `json:"target"`
-	DeviceID   string    `json:"device_id,omitempty"`
-	ThroughID  string    `json:"through_id,omitempty"`
-	Repository string    `json:"repository,omitempty"`
-	From       Sender    `json:"from"`
-	InReplyTo  string    `json:"in_reply_to,omitempty"`
-	Text       string    `json:"text"`
-	SentAt     time.Time `json:"sent_at"`
+	// Destination is local queue metadata. It is cleared before transmission.
+	Destination Membership `json:"destination_membership,omitzero"`
+	ID          string     `json:"id"`
+	Target      string     `json:"target"`
+	DeviceID    string     `json:"device_id,omitempty"`
+	ThroughID   string     `json:"through_id,omitempty"`
+	Repository  string     `json:"repository,omitempty"`
+	From        Sender     `json:"from"`
+	InReplyTo   string     `json:"in_reply_to,omitempty"`
+	Text        string     `json:"text"`
+	SentAt      time.Time  `json:"sent_at"`
 }
 
 type InboxRequest struct {
@@ -92,6 +105,7 @@ type Greeting struct {
 }
 
 type DeviceStatus struct {
+	Grants []enrollment.Grant `json:"grants,omitempty"`
 	Route
 	Sessions  []Session `json:"sessions"`
 	Mailboxes []string  `json:"mailboxes,omitempty"`
@@ -101,6 +115,7 @@ type DeviceStatus struct {
 }
 
 type SharedDevice struct {
+	Membership
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	Sessions  []Session `json:"sessions"`
@@ -126,16 +141,33 @@ type Invitation struct {
 	Code string `json:"code"`
 }
 
+type CloudRequest struct {
+	Proof enrollment.Proof `json:"proof"`
+	Route
+}
+
+type Event struct {
+	At          time.Time `json:"at"`
+	Action      string    `json:"action"`
+	Environment string    `json:"environment"`
+	Device      string    `json:"device,omitempty"`
+}
+
 type Device struct {
-	Name      string `json:"name"`
-	Reachable bool   `json:"reachable"`
-	Temporary bool   `json:"temporary,omitempty"`
-	Reusable  bool   `json:"reusable,omitempty"`
-	Through   string `json:"through,omitempty"`
+	Hub         bool      `json:"hub,omitempty"`
+	Environment string    `json:"environment,omitempty"`
+	Expires     time.Time `json:"expires,omitzero"`
+	Name        string    `json:"name"`
+	Reachable   bool      `json:"reachable"`
+	Temporary   bool      `json:"temporary,omitempty"`
+	Reusable    bool      `json:"reusable,omitempty"`
+	Through     string    `json:"through,omitempty"`
 }
 
 type DeviceList struct {
-	Name    string   `json:"name"`
-	Relay   string   `json:"relay,omitempty"`
-	Devices []Device `json:"devices"`
+	Environments []string `json:"environments,omitempty"`
+	Events       []Event  `json:"events,omitempty"`
+	Name         string   `json:"name"`
+	Relay        string   `json:"relay,omitempty"`
+	Devices      []Device `json:"devices"`
 }

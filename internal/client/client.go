@@ -90,6 +90,24 @@ func (client *Client) Pair(ctx context.Context, request protocol.PairRequest) (p
 	return answer, client.call(ctx, "pair", request, &answer)
 }
 
+func (client *Client) Enroll(ctx context.Context, request protocol.CloudRequest) (protocol.PairAnswer, error) {
+	var answer protocol.PairAnswer
+	return answer, client.call(ctx, "enroll", request, &answer)
+}
+
+func (client *Client) CloudInvite(ctx context.Context, name string) (protocol.Invitation, error) {
+	var answer protocol.Invitation
+	return answer, client.call(ctx, "cloud-invite", protocol.Device{Name: name}, &answer)
+}
+
+func (client *Client) RevokeCloud(ctx context.Context, name string) error {
+	return client.call(ctx, "cloud-revoke", protocol.Device{Name: name}, nil)
+}
+
+func (client *Client) TrustHub(ctx context.Context, name string) error {
+	return client.call(ctx, "hub", protocol.Device{Name: name}, nil)
+}
+
 func (client *Client) Devices(ctx context.Context) (protocol.DeviceList, error) {
 	var list protocol.DeviceList
 	return list, client.call(ctx, "devices", struct{}{}, &list)

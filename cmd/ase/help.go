@@ -60,8 +60,11 @@ Without a command, lists the paired devices, and those that are reached through 
   relay <url|off>       set the relay that connects devices on different networks
 
 For cloud sessions, which run on a new machine each time:
-  invite --reusable     print a code that pairs any number of devices until it is revoked
-  revoke                end that code, and unpair the devices that joined with it
+  hub <device>                    trust a paired personal device to synchronize enrollment
+  invite --reusable --name <env>  issue a setup-only ASE_ENROLL secret once for this environment
+  bootstrap                       prepare a fresh cloud machine from ASE_ENROLL, before agent startup
+  revoke <env>                    revoke the environment and its devices on this hub and sync to others
+  events                          list recent membership changes
 `,
 	"list": `Usage: ase list
 

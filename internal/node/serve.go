@@ -45,7 +45,9 @@ func Serve(directory string) error {
 	if err != nil {
 		return err
 	}
-	node.standingCode = os.Getenv(JoinVariable)
+	if node.ticket == nil {
+		node.standingCode = os.Getenv(JoinVariable)
+	}
 	socket := client.SocketPath(directory)
 	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

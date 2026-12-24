@@ -12,19 +12,21 @@ import (
 
 type sharedDevice struct {
 	protocol.SharedDevice
-	through   string
-	throughID string
+	through string
 }
 
 func (node *Node) devicesToShareWith(id string) []protocol.SharedDevice {
+	if node.ticket != nil {
+		return nil
+	}
 	var shared []protocol.SharedDevice
 	for _, device := range node.state.Devices {
 		status, connected := node.remote[device.ID]
-		if device.ID == id || !connected || !status.AcceptsPassedOn {
+		if device.expired(node.now()) || device.ID == id || !connected || !status.AcceptsPassedOn {
 			continue
 		}
 		shared = append(shared, protocol.SharedDevice{
-			ID: device.ID, Name: device.Name, Sessions: withoutPlaces(status.Sessions), Mailboxes: status.Mailboxes,
+			Membership: device.membership(), ID: device.ID, Name: device.Name, Sessions: withoutPlaces(status.Sessions), Mailboxes: status.Mailboxes,
 		})
 	}
 	return shared
@@ -42,8 +44,11 @@ func (node *Node) sharedDevices() []sharedDevice {
 	var devices []sharedDevice
 	seen := map[string]bool{}
 	for _, paired := range node.state.Devices {
+		if paired.expired(node.now()) || paired.Temporary {
+			continue
+		}
 		for _, shared := range node.remote[paired.ID].Shared {
-			if seen[shared.ID] || !node.mayComeThroughAnother(shared.ID) {
+			if seen[shared.ID] || !node.mayComeThroughAnother(shared.ID) || !node.permits(shared.Membership) {
 				continue
 			}
 			seen[shared.ID] = true
@@ -54,7 +59,7 @@ func (node *Node) sharedDevices() []sharedDevice {
 				session := &shared.Sessions[index]
 				session.Device, session.DeviceID, session.Through = shared.Name, shared.ID, paired.Name
 			}
-			devices = append(devices, sharedDevice{SharedDevice: shared, through: paired.Name, throughID: paired.ID})
+			devices = append(devices, sharedDevice{SharedDevice: shared, through: paired.Name})
 		}
 	}
 	return devices
@@ -64,13 +69,36 @@ func (node *Node) mayComeThroughAnother(id string) bool {
 	return deviceID.MatchString(id) && id != node.id && node.state.device(withID(id)) == nil && !slices.Contains(node.state.Removed, id)
 }
 
-func (node *Node) sharedBy(id string) (throughID string) {
-	for _, device := range node.sharedDevices() {
-		if device.ID == id {
-			return device.throughID
+// Discovery shows a shared device once, but we can reach it through any
+// active peer advertising that ID. A reply's original route can also queue
+// messages while the destination is asleep if no live route is known.
+func (node *Node) sharedRoute(id, preferred string, tried map[string]bool) (*Device, protocol.Membership) {
+	if !node.mayComeThroughAnother(id) {
+		return nil, protocol.Membership{}
+	}
+	var route, fallback *Device
+	var membership protocol.Membership
+	for i := range node.state.Devices {
+		peer := &node.state.Devices[i]
+		if peer.Temporary || tried[peer.ID] || node.active(peer.ID) == nil {
+			continue
+		}
+		devices := node.remote[peer.ID].Shared
+		index := slices.IndexFunc(devices, func(d protocol.SharedDevice) bool { return d.ID == id })
+		if index < 0 {
+			if peer.ID == preferred {
+				fallback = peer
+			}
+			continue
+		}
+		if route == nil || peer.ID == preferred {
+			route, membership = peer, devices[index].Membership
 		}
 	}
-	return ""
+	if route != nil {
+		return route, membership
+	}
+	return fallback, protocol.Membership{}
 }
 
 func (node *Node) sharedNameOf(id string) (name string, shared bool) {
@@ -119,6 +147,7 @@ func (node *Node) acceptFromDevice(id string, message protocol.Message) error {
 	if !paired {
 		return errNotPaired
 	}
+	message.Destination = protocol.Membership{}
 	message.SentAt, message.ThroughID = node.now(), ""
 	origin := message.From
 	message.From.Device, message.From.DeviceID, message.From.Through, message.From.ThroughID = name, id, "", ""
@@ -139,7 +168,8 @@ func (node *Node) acceptFromDevice(id string, message protocol.Message) error {
 	if passedOnAlready {
 		node.mutex.Lock()
 		removed := slices.Contains(node.state.Removed, origin.DeviceID)
-		allowed := node.mayComeThroughAnother(origin.DeviceID)
+		via := node.active(id)
+		allowed := via != nil && !via.Temporary && node.mayComeThroughAnother(origin.DeviceID)
 		if allowed {
 			message.From.Device, message.From.DeviceID = node.sharedName(origin.DeviceID, origin.Device), origin.DeviceID
 			message.From.Through, message.From.ThroughID = name, id
@@ -158,10 +188,13 @@ func (node *Node) acceptFromDevice(id string, message protocol.Message) error {
 func (node *Node) canAnswer(sender protocol.Sender) bool {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
-	if sender.DeviceID == "" || node.state.device(withID(sender.DeviceID)) != nil {
+	if !node.permits(sender.Membership) {
+		return false
+	}
+	if sender.DeviceID == "" || node.active(sender.DeviceID) != nil {
 		return true
 	}
-	return node.mayComeThroughAnother(sender.DeviceID) && node.state.device(withID(sender.ThroughID)) != nil
+	return node.mayComeThroughAnother(sender.DeviceID) && node.active(sender.ThroughID) != nil
 }
 
 func (node *Node) passOnFor(interval time.Duration) {
