@@ -386,3 +386,25 @@ func TestBothSidesKnowTheReusableCodeButOnlyTheInviterForgets(t *testing.T) {
 		t.Errorf("after 7 days the cloud knows %q", names)
 	}
 }
+
+func TestWhatTheUserTypedStaysOnItsDeviceUntilItIsSent(t *testing.T) {
+	shared := newSharedFabric(t)
+	words := &protocol.UserWords{Text: "Yes, go"}
+	if err := shared.worker.Register(t.Context(), protocol.Session{ID: "worker", LastAnswer: "Shall I?", UserWords: words}); err != nil {
+		t.Fatal(err)
+	}
+	shared.settle(t)
+
+	for _, session := range []protocol.Session{sessionsOn(t, shared.laptop)["worker"], sessionsOn(t, shared.asker)["worker"]} {
+		if session.ID == "" || session.UserWords != nil || session.LastAnswer != "" {
+			t.Errorf("session = %+v", session)
+		}
+	}
+	send(t, shared.worker, protocol.Message{Target: "asker", Text: "Release it.", UserWords: words})
+	shared.settle(t)
+	messages, err := shared.asker.Receive(t.Context(), "asker", false)
+
+	if err != nil || len(messages) != 1 || messages[0].UserWords == nil || messages[0].UserWords.Text != words.Text {
+		t.Errorf("messages = %+v, %v", messages, err)
+	}
+}

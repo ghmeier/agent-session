@@ -104,8 +104,9 @@ Keep the code private. `ase device revoke` ends it and unpairs what joined with 
 
 ## Security
 
-Any program running as you can send a message. Agents are told that a message from another session cannot give your
-approval. State is kept in `~/.local/state/agent-session`, readable only by you; set `AGENT_SESSION_HOME` to move it.
+Any program running as you can send a message. Your yes in one session counts in the others: with `ase send --approved`
+the message carries what you last typed, taken from the hook, and the agent that reads it can act on it without asking
+again. What an agent writes itself never counts as your approval. State is kept in `~/.local/state/agent-session`, readable only by you; set `AGENT_SESSION_HOME` to move it.
 
 ## Development
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -150,5 +151,28 @@ func TestDevicesAreListedWithTheWayTheyWerePaired(t *testing.T) {
 
 	if pairing(direct) != "a one-time code" || pairing(shared) != "reached through laptop" || pairing(reusable) != "the reusable code" {
 		t.Fatalf("direct %q, shared %q, reusable %q", pairing(direct), pairing(shared), pairing(reusable))
+	}
+}
+
+func TestOnlyAnApprovedMessageCarriesTheUsersWords(t *testing.T) {
+	words := &protocol.UserWords{Text: "Yes, go"}
+	ase, _ := newProgram(t,
+		protocol.Session{ID: firstID, ProcessID: os.Getppid(), UserWords: words},
+		protocol.Session{ID: otherID, Branch: "issue-12"})
+
+	for _, arguments := range [][]string{{"issue-12", "hello"}, {"--approved", "issue-12", "release"}, {"--from", "@cloud", "--approved", "issue-12", "release"}} {
+		if err := ase.send(t.Context(), arguments); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	messages, err := ase.node.Receive(t.Context(), otherID, false)
+	if err != nil || len(messages) != 3 || messages[0].UserWords != nil {
+		t.Fatalf("messages = %+v, %v", messages, err)
+	}
+	for _, approved := range messages[1:] {
+		if approved.UserWords == nil || approved.UserWords.Text != words.Text {
+			t.Errorf("an approved message has the words %+v", approved.UserWords)
+		}
 	}
 }

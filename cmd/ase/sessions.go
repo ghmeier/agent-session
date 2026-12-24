@@ -194,12 +194,16 @@ func (ase program) inbox(ctx context.Context, arguments []string) error {
 }
 
 func (ase program) send(ctx context.Context, arguments []string) error {
+	approved, arguments := takeApproved(arguments)
 	mailbox := ""
 	if len(arguments) > 0 && arguments[0] == "--from" {
 		if len(arguments) < 2 || !protocol.IsMailbox(arguments[1]) {
 			return misused("send", "--from needs a mailbox, such as @opr")
 		}
 		mailbox, arguments = arguments[1], arguments[2:]
+	}
+	if !approved {
+		approved, arguments = takeApproved(arguments)
 	}
 	if len(arguments) == 0 {
 		return misused("send", "send needs the work or the session to send to")
@@ -227,8 +231,12 @@ func (ase program) send(ctx context.Context, arguments []string) error {
 	if mailbox != "" {
 		from = protocol.Sender{Mailbox: mailbox, Description: mailbox + ", a program the user runs"}
 	}
+	words, err := userWords(sessions, approved)
+	if err != nil {
+		return err
+	}
 	result, err := ase.node.Send(ctx, protocol.Message{
-		Target: target, Repository: checkout.At(directory).Repository, From: from, Text: text,
+		Target: target, Repository: checkout.At(directory).Repository, From: from, Text: text, UserWords: words,
 	})
 	if err != nil {
 		return err
@@ -291,7 +299,29 @@ func whenRead(recipient protocol.Session) string {
 	return "It is idle, and wakes up to read the message."
 }
 
+func takeApproved(arguments []string) (approved bool, rest []string) {
+	if len(arguments) > 0 && arguments[0] == "--approved" {
+		return true, arguments[1:]
+	}
+	return false, arguments
+}
+
+func userWords(sessions []protocol.Session, approved bool) (*protocol.UserWords, error) {
+	if !approved {
+		return nil, nil
+	}
+	session, found, err := currentSession(sessions)
+	if err != nil {
+		return nil, err
+	}
+	if !found || session.UserWords == nil {
+		return nil, errors.New("--approved adds what the user last typed in this session, and nothing is recorded yet; leave it out")
+	}
+	return session.UserWords, nil
+}
+
 func (ase program) reply(ctx context.Context, arguments []string) error {
+	approved, arguments := takeApproved(arguments)
 	if len(arguments) == 0 {
 		return misused("reply", "reply needs the id of the message it answers")
 	}
@@ -306,7 +336,11 @@ func (ase program) reply(ctx context.Context, arguments []string) error {
 	if err != nil {
 		return err
 	}
-	if err := ase.node.Reply(ctx, protocol.ReplyRequest{Message: arguments[0], From: sender(sessions), Text: text}); err != nil {
+	words, err := userWords(sessions, approved)
+	if err != nil {
+		return err
+	}
+	if err := ase.node.Reply(ctx, protocol.ReplyRequest{Message: arguments[0], From: sender(sessions), Text: text, UserWords: words}); err != nil {
 		return err
 	}
 	fmt.Fprintln(ase.output, "Answered.")
