@@ -43,16 +43,12 @@ and plan that a session named. You can send to any of those, to its branch, or t
 If several sessions match, one on the branch comes first. If none does, the message waits up to 7 days for one.
 A message that is not on the command line is read from standard input.
 
-Options go before <work>:
-  --approved       add what the user last typed in this session, so that their yes counts in the other one too
-  --from @<name>   send as a program, which reads the answers with ase inbox @<name>
+  --from @<name>   before <work>: send as a program, which reads the answers with ase inbox @<name>
 `,
 	"reply": `Usage: ase reply <id> [message]
 
 Answers the message with that id, which is printed with each message a session receives.
 A message that is not on the command line is read from standard input.
-
-  --approved   before <id>: add what the user last typed in this session, so that their yes counts in the other one too
 `,
 	"device": `Usage: ase device [command]
 

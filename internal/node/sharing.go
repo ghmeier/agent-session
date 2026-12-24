@@ -33,9 +33,7 @@ func (node *Node) devicesToShareWith(id string) []protocol.SharedDevice {
 func withoutPlaces(sessions []protocol.Session) []protocol.Session {
 	sessions = slices.Clone(sessions)
 	for index := range sessions {
-		session := &sessions[index]
-		session.Directory, session.ProcessID, session.ProcessName = "", 0, ""
-		session.LastAnswer, session.UserWords = "", nil
+		sessions[index].Directory, sessions[index].ProcessID, sessions[index].ProcessName = "", 0, ""
 	}
 	return sessions
 }

@@ -15,13 +15,6 @@ type Reply struct {
 	At   time.Time `json:"at"`
 }
 
-// UserWords holds what the user typed into a session, taken from the agent's hook and not from the agent.
-type UserWords struct {
-	Text  string    `json:"text"`
-	At    time.Time `json:"at"`
-	After string    `json:"after,omitempty"`
-}
-
 type Session struct {
 	ID          string    `json:"id"`
 	Device      string    `json:"device"`
@@ -36,9 +29,6 @@ type Session struct {
 	LastReply   *Reply    `json:"last_reply,omitempty"`
 	ProcessID   int       `json:"process_id,omitempty"`
 	ProcessName string    `json:"process_name,omitempty"`
-
-	LastAnswer string     `json:"last_answer,omitempty"`
-	UserWords  *UserWords `json:"user_words,omitempty"`
 	Mentions
 }
 
@@ -53,17 +43,15 @@ type Sender struct {
 }
 
 type Message struct {
-	ID         string `json:"id"`
-	Target     string `json:"target"`
-	DeviceID   string `json:"device_id,omitempty"`
-	ThroughID  string `json:"through_id,omitempty"`
-	Repository string `json:"repository,omitempty"`
-	From       Sender `json:"from"`
-	InReplyTo  string `json:"in_reply_to,omitempty"`
-	Text       string `json:"text"`
-
-	UserWords *UserWords `json:"user_words,omitempty"`
-	SentAt    time.Time  `json:"sent_at"`
+	ID         string    `json:"id"`
+	Target     string    `json:"target"`
+	DeviceID   string    `json:"device_id,omitempty"`
+	ThroughID  string    `json:"through_id,omitempty"`
+	Repository string    `json:"repository,omitempty"`
+	From       Sender    `json:"from"`
+	InReplyTo  string    `json:"in_reply_to,omitempty"`
+	Text       string    `json:"text"`
+	SentAt     time.Time `json:"sent_at"`
 }
 
 type InboxRequest struct {
@@ -83,8 +71,6 @@ type ReplyRequest struct {
 	Message string `json:"message"`
 	From    Sender `json:"from"`
 	Text    string `json:"text"`
-
-	UserWords *UserWords `json:"user_words,omitempty"`
 }
 
 type SendResult struct {

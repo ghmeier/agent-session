@@ -127,17 +127,8 @@ func (node *Node) register(session protocol.Session) error {
 	}
 	return node.change(func(state *state) error {
 		session.Device, session.LastActive = node.device, node.now()
-		if session.UserWords != nil {
-			session.UserWords.At = node.now()
-		}
 		if known := state.session(session.ID); known != nil {
 			session.LastReply = known.LastReply
-			session.LastAnswer = cmp.Or(session.LastAnswer, known.LastAnswer)
-			if session.UserWords == nil {
-				session.UserWords = known.UserWords
-			} else {
-				session.UserWords.After = known.LastAnswer
-			}
 			session.Mentions = session.Mentions.After(known.Mentions)
 			*known = session
 			return nil
@@ -464,7 +455,7 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 		return errNotPaired
 	}
 	if target := cmp.Or(original.From.Mailbox, original.From.Session); target != "" {
-		_, err := node.send(ctx, protocol.Message{Target: target, DeviceID: original.From.DeviceID, ThroughID: original.From.ThroughID, From: reply.From, InReplyTo: original.ID, Text: reply.Text, UserWords: reply.UserWords})
+		_, err := node.send(ctx, protocol.Message{Target: target, DeviceID: original.From.DeviceID, ThroughID: original.From.ThroughID, From: reply.From, InReplyTo: original.ID, Text: reply.Text})
 		return err
 	}
 	return node.change(func(state *state) error {
