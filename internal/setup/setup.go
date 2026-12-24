@@ -51,9 +51,11 @@ func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
 		if pluginError != nil {
 			setup.missing("%v", pluginError)
 		}
-		// Settings that cannot be read fail both steps in the same way.
-		if err := setup.preparePermission(agent); err != nil && (pluginError == nil || err.Error() != pluginError.Error()) {
-			setup.missing("%v", err)
+		if !errors.As(pluginError, new(leftAloneError)) {
+			// A file that cannot be opened fails both steps in the same way.
+			if err := setup.preparePermission(agent); err != nil && (pluginError == nil || err.Error() != pluginError.Error()) {
+				setup.missing("%v", err)
+			}
 		}
 		if setup.installed {
 			nextSteps = append(nextSteps, agent.nextStep)

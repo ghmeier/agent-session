@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 const plugin = "agent-session@agent-session"
@@ -105,21 +106,35 @@ func writeConfiguration(path string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	mode := fs.FileMode(0o600)
+	var existing fs.FileInfo
 	if _, err := os.Lstat(path); err == nil {
-		if path, err = filepath.EvalSymlinks(path); err != nil {
+		if path, err = targetOf(path); err != nil {
 			return err
 		}
-		found, err := os.Stat(path)
-		if err != nil {
+		if existing, err = os.Stat(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		mode = found.Mode().Perm()
 	}
-	return replaceFile(path, content, mode)
+	return replaceFile(path, content, existing)
 }
 
-func replaceFile(path string, content []byte, mode fs.FileMode) error {
+func targetOf(path string) (string, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return target, err
+	}
+	target, err = os.Readlink(path)
+	if err == nil && !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(path), target)
+	}
+	return target, err
+}
+
+func replaceFile(path string, content []byte, existing fs.FileInfo) error {
+	mode := fs.FileMode(0o600)
+	if existing != nil {
+		mode = existing.Mode().Perm()
+	}
 	replacement, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
 	if err != nil {
 		return err
@@ -128,6 +143,12 @@ func replaceFile(path string, content []byte, mode fs.FileMode) error {
 	_, err = replacement.Write(content)
 	if err = errors.Join(err, replacement.Chmod(mode), replacement.Sync(), replacement.Close()); err != nil {
 		return err
+	}
+	if existing != nil {
+		if owner, known := existing.Sys().(*syscall.Stat_t); known {
+			// Only root may give a file away. Anyone else owns the file already.
+			_ = os.Chown(replacement.Name(), int(owner.Uid), int(owner.Gid))
+		}
 	}
 	return os.Rename(replacement.Name(), path)
 }
@@ -162,8 +183,10 @@ func claudePlugin() (pluginState, error) {
 	return pluginOn, nil
 }
 
+type leftAloneError struct{ error }
+
 func leftAlone(path, reason string) error {
-	return fmt.Errorf("%s was left alone, because %s. Fix it first.", path, reason)
+	return leftAloneError{fmt.Errorf("%s was left alone, because %s. Fix it first.", path, reason)}
 }
 
 func claudePermissions() (path string, settings, permissions object, err error) {

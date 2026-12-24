@@ -191,22 +191,44 @@ func TestSetupLeavesAPluginOffThatTheUserTurnedOff(t *testing.T) {
 	}
 }
 
-func TestSetupContinuesAfterSettingsItCannotRead(t *testing.T) {
-	const unreadable = "{ // a comment\n}"
-	for _, setup := range []Setup{{AgreeToAll: true}, {CheckOnly: true}} {
-		machine := newMachine(t, "claude", "codex")
-		path := filepath.Join(machine.claude, "settings.json")
-		machine.write(path, unreadable)
+func TestSetupContinuesAfterSettingsItLeavesAlone(t *testing.T) {
+	for settings, reason := range map[string]string{
+		"{ // a comment\n}":      "it is not valid JSON",
+		`{"enabledPlugins": []}`: `"enabledPlugins" is not an object`,
+	} {
+		for _, setup := range []Setup{{AgreeToAll: true}, {CheckOnly: true}} {
+			machine := newMachine(t, "claude", "codex")
+			path := filepath.Join(machine.claude, "settings.json")
+			machine.write(path, settings)
 
-		complete, output := machine.run(setup, "")
+			complete, output := machine.run(setup, "")
 
-		problem := "Claude Code\n  ✗ " + path + " was left alone, because it is not valid JSON. Fix it first.\nCodex\n"
-		if complete || !strings.HasPrefix(output, problem) || !strings.Contains(output, "The agents run version 1.0.0") {
-			t.Errorf("setup says\n%s", output)
+			problem := "Claude Code\n  ✗ " + path + " was left alone, because " + reason + ". Fix it first.\nCodex\n"
+			if complete || !strings.HasPrefix(output, problem) || !strings.Contains(output, "The agents run version 1.0.0") {
+				t.Errorf("setup says\n%s", output)
+			}
+			if found := machine.read(path); found != settings {
+				t.Errorf("the settings are %q", found)
+			}
 		}
-		if settings := machine.read(path); settings != unreadable {
-			t.Errorf("the settings are %q", settings)
-		}
+	}
+}
+
+func TestSetupCreatesTheFileThatALinkLeadsTo(t *testing.T) {
+	machine := newMachine(t, "codex")
+	target := filepath.Join(t.TempDir(), "default.rules")
+	path := filepath.Join(machine.codex, "rules", "default.rules")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.Symlink(target, path)); err != nil {
+		t.Fatal(err)
+	}
+
+	machine.run(Setup{AgreeToAll: true}, "")
+
+	if rules := machine.read(target); rules != codexRule+"\n" {
+		t.Errorf("the rules are %q", rules)
+	}
+	if link, err := os.Readlink(path); link != target {
+		t.Errorf("the link leads to %q, %v", link, err)
 	}
 }
 
