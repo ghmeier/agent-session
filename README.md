@@ -99,7 +99,7 @@ In the cloud environment's settings, put the code in the variable `ASE_JOIN` and
 off the default hosts, also allow `github.com` and `*.githubusercontent.com`. Make this the setup script:
 
 ```bash
-curl -fsSL https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh
+curl -fsSL --retry 3 --connect-timeout 20 --max-time 60 https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh || true
 ```
 
 It installs `ase` and [`apl`](https://github.com/ghmeier/agent-plan), with their plugins and permissions. Each new

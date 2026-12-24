@@ -44,14 +44,15 @@ func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
 		found++
 		fmt.Fprintln(setup.Output, agent.name)
 		setup.installed = false
-		err := setup.preparePlugin(ctx, agent)
-		if err == nil {
-			err = setup.preparePermission(agent)
+		pluginError := setup.preparePlugin(ctx, agent)
+		if errors.Is(pluginError, errInterrupted) {
+			return false, pluginError
 		}
-		if errors.Is(err, errInterrupted) {
-			return false, err
+		if pluginError != nil {
+			setup.missing("%v", pluginError)
 		}
-		if err != nil {
+		// Settings that cannot be read fail both steps in the same way.
+		if err := setup.preparePermission(agent); err != nil && (pluginError == nil || err.Error() != pluginError.Error()) {
 			setup.missing("%v", err)
 		}
 		if setup.installed {
@@ -62,7 +63,9 @@ func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
 		return false, errors.New("neither claude nor codex is on your PATH; install one, then run ase setup again")
 	}
 	fmt.Fprintln(setup.Output, "ase")
-	setup.checkPrograms(ctx)
+	if err := setup.checkPrograms(ctx); err != nil {
+		return false, err
+	}
 	fmt.Fprintln(setup.Output)
 	switch {
 	case setup.incomplete && setup.CheckOnly:
@@ -170,16 +173,19 @@ func (setup *Setup) agrees(agent agent) bool {
 	return slices.Contains([]string{"y", "yes"}, strings.ToLower(strings.TrimSpace(answer)))
 }
 
-func (setup *Setup) checkPrograms(ctx context.Context) {
+func (setup *Setup) checkPrograms(ctx context.Context) error {
 	programs := programsOnPath("ase")
 	if len(programs) == 0 {
 		setup.missing("ase is not on your PATH, so the agents cannot run it.")
-		return
+		return nil
 	}
 	first, err := versionOf(ctx, programs[0])
+	if errors.Is(err, errInterrupted) {
+		return err
+	}
 	if err != nil {
 		setup.missing("The agents cannot run %s, because it does not start.", programs[0])
-		return
+		return nil
 	}
 	setup.good("The agents run version %s, at %s.", first, programs[0])
 	if first != withoutPrefix(setup.Version) {
@@ -187,6 +193,9 @@ func (setup *Setup) checkPrograms(ctx context.Context) {
 	}
 	for _, other := range programs[1:] {
 		version, err := versionOf(ctx, other)
+		if errors.Is(err, errInterrupted) {
+			return err
+		}
 		if err != nil {
 			version = "unknown"
 		}
@@ -197,6 +206,7 @@ func (setup *Setup) checkPrograms(ctx context.Context) {
 	if len(programsOnPath("ase-link")) == 0 {
 		setup.note("ase-link is not on your PATH. Only pairing with other devices needs it.")
 	}
+	return nil
 }
 
 func programsOnPath(name string) []string {

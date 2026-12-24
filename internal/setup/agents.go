@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 const plugin = "agent-session@agent-session"
@@ -68,11 +69,14 @@ const (
 	claudeSettingsName = "settings.json"
 	codexRulesName     = "rules/default.rules"
 	claudeRule         = "Bash(ase:*)"
+	quotedText         = `"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'`
 	codexRule          = `prefix_rule(pattern=["ase"], decision="allow")`
 )
 
 var (
-	codexRulePattern   = regexp.MustCompile(`(?m)^\s*prefix_rule\(\s*pattern\s*=\s*\[\s*"ase"\s*,?\s*\]\s*,\s*decision\s*=\s*"(\w+)"`)
+	codexRulePattern   = regexp.MustCompile(`(?m)^\s*prefix_rule\(((?:#[^\n]*|` + quotedText + `|[^#"')])*)\)`)
+	codexRuleArgument  = regexp.MustCompile(`#[^\n]*|(\w+)\s*=\s*(` + quotedText + `|\[[^\]]*\])`)
+	codexAsePattern    = regexp.MustCompile(`^\[\s*["']ase["']\s*,?\s*\]$`)
 	codexPluginSection = regexp.MustCompile(`(?m)^\[plugins\."` + regexp.QuoteMeta(plugin) + `"\][^\n]*(?:\n|\z)((?:[^\[\n][^\n]*\n?|\n)*)`)
 	codexPluginOff     = regexp.MustCompile(`(?m)^\s*enabled\s*=\s*false`)
 )
@@ -101,7 +105,31 @@ func writeConfiguration(path string, content []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(path, content, 0o600)
+	mode := fs.FileMode(0o600)
+	if _, err := os.Lstat(path); err == nil {
+		if path, err = filepath.EvalSymlinks(path); err != nil {
+			return err
+		}
+		found, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		mode = found.Mode().Perm()
+	}
+	return replaceFile(path, content, mode)
+}
+
+func replaceFile(path string, content []byte, mode fs.FileMode) error {
+	replacement, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(replacement.Name())
+	_, err = replacement.Write(content)
+	if err = errors.Join(err, replacement.Chmod(mode), replacement.Sync(), replacement.Close()); err != nil {
+		return err
+	}
+	return os.Rename(replacement.Name(), path)
 }
 
 func claudeSettings() (path string, settings object, err error) {
@@ -226,12 +254,30 @@ func codexPermission() (permissionState, error) {
 	state := permissionMissing
 	// Codex follows the strictest of the rules that match a command.
 	for _, rule := range codexRulePattern.FindAllSubmatch(content, -1) {
-		if string(rule[1]) != "allow" {
+		pattern, decision := codexRuleArguments(string(rule[1]))
+		if !codexAsePattern.MatchString(pattern) {
+			continue
+		}
+		if decision != "allow" {
 			return permissionRefused, nil
 		}
 		state = permissionAllowed
 	}
 	return state, nil
+}
+
+func codexRuleArguments(rule string) (pattern, decision string) {
+	// Codex allows a command when its rule has no decision.
+	decision = "allow"
+	for _, argument := range codexRuleArgument.FindAllStringSubmatch(rule, -1) {
+		switch argument[1] {
+		case "pattern":
+			pattern = argument[2]
+		case "decision":
+			decision = strings.Trim(argument[2], `"'`)
+		}
+	}
+	return pattern, decision
 }
 
 func allowInCodex() error {

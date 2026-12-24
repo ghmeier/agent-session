@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -17,8 +18,12 @@ while [ $# -gt 1 ]; do
 	[ "$1" = -o ] && output=$2
 	shift
 done
+[ -z "$output" ] && cat "$RELEASE/${1##*/}" && exit "$CURL_RESULT"
 echo "curl $1" >> "$CALLS"
 cp "$RELEASE/${1##*/}" "$output"
+`
+	fakeGitHub = `#!/bin/sh
+[ "$1" = auth ] && { [ -n "$GH_TOKEN$GITHUB_TOKEN" ] || [ -e "${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" ]; }
 `
 	fakeUname = `#!/bin/sh
 [ "$1" = -s ] && echo "$SYSTEM" || echo "$MACHINE"
@@ -37,6 +42,7 @@ type environment struct {
 	*testing.T
 	home, shared, tools, release, calls string
 	system, machine                     string
+	variables                           []string
 }
 
 func newEnvironment(t *testing.T) environment {
@@ -52,9 +58,14 @@ func newEnvironment(t *testing.T) environment {
 
 func (environment environment) publish(archive string) {
 	environment.Helper()
+	environment.publishProgram(archive, fakeProgram)
+}
+
+func (environment environment) publishProgram(archive, program string) {
+	environment.Helper()
 	contents := environment.TempDir()
-	environment.write(filepath.Join(contents, "ase"), fakeProgram)
-	environment.write(filepath.Join(contents, "ase-link"), fakeProgram)
+	environment.write(filepath.Join(contents, "ase"), program)
+	environment.write(filepath.Join(contents, "ase-link"), program)
 	path := filepath.Join(environment.release, archive)
 	if output, err := exec.Command("tar", "-czf", path, "-C", contents, "ase", "ase-link").CombinedOutput(); err != nil {
 		environment.Fatalf("%v: %s", err, output)
@@ -92,11 +103,15 @@ func (environment environment) script() string {
 func (environment environment) run(script string) (problems string, err error) {
 	command := exec.Command("sh")
 	command.Stdin = strings.NewReader(script)
-	command.Env = []string{
+	return environment.start(command)
+}
+
+func (environment environment) start(command *exec.Cmd) (problems string, err error) {
+	command.Env = append([]string{
 		"HOME=" + environment.home, "PATH=" + environment.tools + ":/usr/bin:/bin", "ASE_JOIN=secret",
 		"RELEASE=" + environment.release, "CALLS=" + environment.calls, "FAKE_PROGRAM=" + fakeProgram,
 		"SYSTEM=" + environment.system, "MACHINE=" + environment.machine,
-	}
+	}, environment.variables...)
 	var written bytes.Buffer
 	command.Stderr = &written
 	err = command.Run()
@@ -182,14 +197,79 @@ func TestCloudScriptUsesTheHomeDirectoryWithoutASharedOne(t *testing.T) {
 	}
 }
 
-func TestCloudScriptDoesNothingWhenItIsCutOff(t *testing.T) {
+func TestCloudScriptInstallsAplWhenGitHubCannotVerifyIt(t *testing.T) {
 	environment := newEnvironment(t)
+	environment.write(filepath.Join(environment.tools, "gh"), fakeGitHub)
+	environment.write(filepath.Join(environment.release, "install.sh"), "if gh auth status; then gh attestation verify || exit 1; fi\n"+aplInstaller)
+	logins := filepath.Join(environment.home, ".config", "gh")
+	if err := os.MkdirAll(logins, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	environment.write(filepath.Join(logins, "hosts.yml"), "github.com:")
+	environment.variables = []string{"GH_TOKEN=token", "GITHUB_TOKEN=token"}
+
+	problems, err := environment.run(environment.script())
+
+	if err != nil || problems != "" || environment.setups() != aseCall+aplCall {
+		t.Errorf("the script answered %v: %s", err, problems)
+	}
+}
+
+func TestCloudScriptEndsAStepThatHangs(t *testing.T) {
+	if exec.Command("env", "PATH=/usr/bin:/bin", "timeout", "1", "true").Run() != nil {
+		t.Skip("there is no timeout program")
+	}
+	const seconds = "seconds_for_each_tool=110\n"
+	hanging := "#!/bin/sh\necho 'Usage: apl setup'\n[ \"$2\" = --help ] || sleep 30\n"
+	for _, example := range []struct {
+		name, problem, setups string
+		hang                  func(environment)
+	}{
+		{"the installer of apl", "installing apl failed", aseCall, func(environment environment) {
+			environment.write(filepath.Join(environment.release, "install.sh"), "sleep 30")
+		}},
+		{"apl setup", "apl setup --yes failed", aseCall, func(environment environment) {
+			environment.variables[0] = "FAKE_PROGRAM=" + hanging
+		}},
+		{"ase setup", "ase setup --yes failed", aplCall, func(environment environment) {
+			environment.publishProgram(archiveName, hanging)
+		}},
+	} {
+		t.Run(example.name, func(t *testing.T) {
+			environment := newEnvironment(t)
+			environment.variables = []string{"FAKE_PROGRAM=" + fakeProgram}
+			example.hang(environment)
+			script := environment.script()
+			if !strings.Contains(script, seconds) {
+				t.Fatalf("the script has no line %q to replace", seconds)
+			}
+			started := time.Now()
+
+			problems, err := environment.run(strings.Replace(script, seconds, "seconds_for_each_tool=3\n", 1))
+
+			if err != nil || !strings.Contains(problems, example.problem) || time.Since(started) > 20*time.Second {
+				t.Errorf("the script answered %v after %v: %s", err, time.Since(started), problems)
+			}
+			if setups := environment.setups(); setups != example.setups {
+				t.Errorf("the script ran\n%s", setups)
+			}
+		})
+	}
+}
+
+func TestSetupLineDoesNothingWhenTheDownloadIsCutOff(t *testing.T) {
+	environment := newEnvironment(t)
+	line := environment.setupLine()
 	script := environment.script()
+	environment.variables = []string{"CURL_RESULT=18"}
 
 	end := 0
-	for line := range strings.Lines(script) {
-		_, _ = environment.run(script[:end+len(line)/2])
-		end += len(line)
+	for part := range strings.Lines(script) {
+		environment.write(filepath.Join(environment.release, "cloud.sh"), script[:end+len(part)/2])
+		if problems, err := environment.start(exec.Command("bash", "-e", "-o", "pipefail", "-c", line)); err != nil {
+			t.Fatalf("the line answered %v: %s", err, problems)
+		}
+		end += len(part)
 	}
 
 	if calls := environment.read(environment.calls); calls != "" {
@@ -198,4 +278,18 @@ func TestCloudScriptDoesNothingWhenItIsCutOff(t *testing.T) {
 	if installed, err := os.ReadDir(environment.shared); err != nil || len(installed) > 0 {
 		t.Errorf("a part of the script installed %v, %v", installed, err)
 	}
+}
+
+func (environment environment) setupLine() string {
+	environment.Helper()
+	for line := range strings.Lines(environment.read("../README.md")) {
+		if strings.HasPrefix(line, "curl ") && strings.Contains(line, "/cloud.sh") {
+			if !strings.Contains(environment.read("cloud.sh"), "#   "+line) {
+				environment.Error("the script names another line than the README")
+			}
+			return line
+		}
+	}
+	environment.Fatal("the README has no setup line")
+	return ""
 }

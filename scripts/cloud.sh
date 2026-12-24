@@ -1,12 +1,14 @@
 #!/bin/sh
 # Installs ase and apl in a cloud environment, and sets up the agents there. As the environment's setup script:
-#   curl -fsSL https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh
+#   curl -fsSL --retry 3 --connect-timeout 20 --max-time 60 https://github.com/ghmeier/agent-session/releases/latest/download/cloud.sh | sh || true
 # A setup script that fails stops the session, so a problem is only reported.
 
 # Everything runs from main, called on the last line, so a download that is cut off runs nothing.
 main() {
 	unset ASE_JOIN
 	export GIT_TERMINAL_PROMPT=0
+	# Claude Code does not keep the result of a setup script that takes more than about 5 minutes.
+	seconds_for_each_tool=110
 	programs=/usr/local/bin
 	if [ ! -d "$programs" ] || [ ! -w "$programs" ]; then
 		programs=$HOME/.local/bin
@@ -28,19 +30,21 @@ main() {
 }
 
 set_up_ase() {
+	deadline=$(($(date +%s) + seconds_for_each_tool))
 	if ! install_ase; then
 		problem "installing ase failed"
-	elif ! "$programs/ase" setup --yes; then
+	elif ! limited "$programs/ase" setup --yes; then
 		problem "ase setup --yes failed"
 	fi
 }
 
 set_up_apl() {
+	deadline=$(($(date +%s) + seconds_for_each_tool))
 	if ! install_apl; then
 		problem "installing apl failed"
-	elif [ "$("$programs/apl" setup --help 2>/dev/null | sed -n '1s/^\(Usage: apl setup\).*/\1/p')" != "Usage: apl setup" ]; then
+	elif [ "$(limited "$programs/apl" setup --help 2>/dev/null | sed -n '1s/^\(Usage: apl setup\).*/\1/p')" != "Usage: apl setup" ]; then
 		problem "this version of apl has no setup command, so its plugin was not installed"
-	elif ! "$programs/apl" setup --yes; then
+	elif ! limited "$programs/apl" setup --yes; then
 		problem "apl setup --yes failed"
 	fi
 }
@@ -80,12 +84,29 @@ install_ase() {
 }
 
 install_apl() {
+	# The installer refuses when gh is logged in but cannot verify where apl was built, which happens behind a cloud
+	# session's proxy. With gh logged out it skips that, and still verifies the checksum.
 	download https://github.com/ghmeier/agent-plan/releases/latest/download/install.sh "$downloads/install-apl.sh" &&
-		APL_INSTALL_DIR=$programs sh "$downloads/install-apl.sh"
+		limited env GH_TOKEN= GITHUB_TOKEN= GH_CONFIG_DIR="$downloads/gh" APL_INSTALL_DIR="$programs" \
+			sh "$downloads/install-apl.sh"
 }
 
 download() {
-	curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --max-time 300 -o "$2" "$1"
+	limited curl --proto '=https' --tlsv1.2 -fsSL --retry 2 --connect-timeout 20 --max-time 60 -o "$2" "$1"
+}
+
+# macOS has no timeout program, so nothing is limited there.
+limited() {
+	if ! timeout -k 1 1 true 2>/dev/null; then
+		"$@"
+		return
+	fi
+	remaining=$((deadline - $(date +%s)))
+	if [ "$remaining" -le 0 ]; then
+		problem "there was no time left to run ${1##*/}"
+		return 1
+	fi
+	timeout -k 5 "$remaining" "$@"
 }
 
 checksum() {
