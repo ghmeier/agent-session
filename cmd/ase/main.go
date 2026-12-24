@@ -18,10 +18,7 @@ import (
 
 var version string
 
-const (
-	hookTimeout = 15 * time.Second
-	joinWait    = 5 * time.Second
-)
+const hookTimeout = 15 * time.Second
 
 type program struct {
 	node   *client.Client
@@ -132,9 +129,6 @@ func runHook(ctx context.Context, node *client.Client, arguments []string) (int,
 		return 1, errors.New("hook needs the agent, claude or codex")
 	}
 	runner := hook.Runner{Client: node, Agent: arguments[0], Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr}
-	if os.Getenv(nodeserver.JoinVariable) != "" {
-		runner.JoinWait = joinWait
-	}
 	if slices.Contains(arguments, "--wait") {
 		return runner.Wait(untilParentEnds(ctx))
 	}

@@ -58,6 +58,11 @@ type InboxRequest struct {
 	Mailbox string `json:"mailbox"`
 }
 
+type MailboxesRequest struct {
+	Session string `json:"session,omitempty"`
+	Start   bool   `json:"start,omitempty"`
+}
+
 type EndRequest struct {
 	Session string `json:"session"`
 }

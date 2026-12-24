@@ -775,6 +775,33 @@ func TestAMailboxIsOpenOnEveryDeviceWhileAProgramReadsIt(t *testing.T) {
 	}
 }
 
+func TestASessionThatStartsAgainWhileNoMailboxIsOpenHearsOfTheNextOne(t *testing.T) {
+	const mailbox, session = "@opr", "one"
+	laptop, laptopClient := newFabric().add(t, "laptop")
+	untold := func(start bool) []string {
+		mailboxes, err := laptopClient.UntoldMailboxes(t.Context(), session, start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mailboxes
+	}
+	open := func() {
+		if _, err := laptopClient.Inbox(t.Context(), mailbox); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open()
+	untold(true)
+	laptop.now = func() time.Time { return time.Now().Add(mailboxOpenTime) }
+	untold(true)
+
+	open()
+
+	if told := untold(false); !slices.Equal(told, []string{mailbox}) {
+		t.Fatalf("told of %q", told)
+	}
+}
+
 func inviteReusably(t *testing.T, node *client.Client) (code string) {
 	t.Helper()
 	if err := node.SetRelay(t.Context(), "https://relay.example.com"); err != nil {
