@@ -39,6 +39,18 @@ func cloudMachine(t *testing.T, f *fabric, name, code string) (*Node, *client.Cl
 	return n, c
 }
 
+// shortDirectory leaves out the test's name, which t.TempDir includes, because macOS
+// limits the path of a socket to 104 bytes.
+func shortDirectory(t *testing.T) string {
+	t.Helper()
+	directory, err := os.MkdirTemp("", "ase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(directory) })
+	return directory
+}
+
 func TestCloudAdmissionExpiresEvenWhileConnected(t *testing.T) {
 	f := newFabric()
 	hub, local := f.add(t, "hub")
@@ -192,7 +204,7 @@ func TestBootstrapProducesFreshIdentityWithoutSetupSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	directory := filepath.Join(t.TempDir(), "state")
+	directory := filepath.Join(shortDirectory(t), "state")
 	if err := Bootstrap(directory, code); err != nil {
 		t.Fatal(err)
 	}
@@ -294,11 +306,7 @@ func TestCloudAdmissionOverRealConnector(t *testing.T) {
 		}
 		return n
 	}
-	dir, err := os.MkdirTemp("", "ase")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir := shortDirectory(t)
 	hub := start(dir)
 	grant, code, err := enrollment.Issue("codex", "https://relay.example.com", []string{hub.id})
 	if err != nil {
