@@ -4,7 +4,7 @@ tags: []
 created: 2026-12-23
 updated: 2026-12-24
 status: active
-next_step: Step 4, trying v0.2.1 with two new cloud sessions that the user starts.
+next_step: The user reviews, merges, and releases pull request 17. Then step 4, trying it with two new cloud sessions.
 ---
 # Reaching devices through a shared one
 
