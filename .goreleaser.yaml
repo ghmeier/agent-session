@@ -38,6 +38,9 @@ checksum:
   name_template: checksums.txt
 
 release:
+  # Lets a release that stopped halfway be run again.
+  replace_existing_draft: true
+  replace_existing_artifacts: true
   extra_files:
     - glob: scripts/cloud.sh
 
@@ -47,27 +50,3 @@ changelog:
     exclude:
       - "^docs:"
       - "^test:"
-
-homebrew_casks:
-  - name: ase
-    binaries:
-      - ase
-      - ase-link
-    homepage: https://github.com/ghmeier/agent-session
-    description: Lets coding agent sessions find and message each other
-    repository:
-      owner: ghmeier
-      name: homebrew-tap
-      branch: main
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    caveats: |
-      To set up Claude Code and Codex, run:
-        ase setup
-    # The binary is not signed or notarized, so macOS would refuse to run a quarantined
-    # download. Homebrew has already verified the archive's checksum by this point.
-    hooks:
-      post:
-        install_steps: |
-          on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/ase", "{{ .StagedPath }}/ase-link"]
-          end
