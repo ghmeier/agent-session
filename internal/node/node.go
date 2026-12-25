@@ -52,6 +52,7 @@ type Node struct {
 
 	ticket       *enrollment.Ticket
 	standingCode string
+	problem      string
 	lastJoinTry  time.Time
 	lastRefusal  time.Time
 	retrySave    bool

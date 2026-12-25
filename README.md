@@ -116,8 +116,7 @@ code. The provider must keep `ASE_ENROLL` out of the agent environment and logs.
 it in its own shell. Share the state directory with the agent on that machine only. Never cache it or bake it
 into an image, since that would copy the device identity.
 
-Claude Code cloud environments do not meet these conditions. Their setup scripts cannot read environment variables,
-agents can, and the result of a setup script is usually cached.
+Claude Code cloud environments do not meet these conditions, so [enroll when the session starts](#claude-code-cloud).
 
 With trusted builds of `ase` and `ase-link` installed, run
 
@@ -135,6 +134,19 @@ local copy with `sh cloud.sh`. Stop setup if it fails.
 
 Keep clocks synchronized. Reconnecting cannot extend the 24-hour deadline. After it expires, start a fresh machine.
 The connector retains the relay token, which you can rotate separately.
+
+#### Claude Code cloud
+
+Setup scripts there cannot read environment variables, agents can, and the result of a setup script is usually cached.
+So save the code as the environment variable `ASE_JOIN` instead of `ASE_ENROLL`, and only install `ase`, `ase-link` and
+the plugin in the setup script. Each fresh machine then enrolls when its first session starts.
+
+This is weaker than trusted setup. An agent can read the code, leak it, or enroll more machines until you revoke the
+environment. Use a separate name for each environment, and revoke it if a session may be compromised. Everything else
+applies: a machine leaves after 24 hours, also if the session is resumed later, and cannot invite others.
+
+`ASE_JOIN` also still takes a code from `ase device invite --reusable`, which has neither limit. After replacing it,
+run `ase device revoke` to unpair the devices that joined with it.
 
 #### Inspect or revoke
 

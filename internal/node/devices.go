@@ -111,6 +111,10 @@ func (node *Node) listDevices() protocol.DeviceList {
 	defer node.mutex.Unlock()
 	list := protocol.DeviceList{Name: node.device, Relay: node.state.Relay, Devices: []protocol.Device{}}
 	list.Events = slices.Clone(node.state.Events)
+	list.Problem = node.problem
+	if node.ticket != nil && !node.now().Before(node.ticket.Proof.Expires()) {
+		list.Problem = "This machine's cloud membership has expired. Start a fresh machine to join again."
+	}
 	for _, g := range node.state.Grants {
 		if !g.Revoked {
 			list.Environments = append(list.Environments, g.Name)

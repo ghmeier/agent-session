@@ -56,6 +56,9 @@ func (g Grant) Valid() bool {
 	return true
 }
 
+// IsCredential tells a cloud credential from the code that pairs any device.
+func IsCredential(code string) bool { return strings.HasPrefix(strings.TrimSpace(code), prefix) }
+
 type credential struct {
 	Grant Grant
 	Relay string

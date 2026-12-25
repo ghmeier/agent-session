@@ -58,8 +58,14 @@ fresh evidence from trusted setup or provider workload identity. Never renew on 
 Claude Code cloud environments have no setup boundary that this flow can use. A setup script cannot
 read the environment's variables, while the running agent can. The result of a setup script is
 cached unless it uses a network secret, so a bootstrapped identity would be cloned. A network secret
-is only added to HTTPS requests, and the proxy adds it to the agent's requests too. Enrollment
-there needs a different design. Other providers have not been checked.
+is only added to HTTPS requests, and the proxy adds it to the agent's requests too. Other
+providers have not been checked.
+
+There, the node enrolls at its first start with the credential in `ASE_JOIN`. This is a deliberate
+exception to keeping the credential from agents, chosen over running a signing service. A
+compromised agent can leak the credential or enroll more machines until it is revoked. Membership
+is still bounded to 24 hours, revocable by environment and unable to invite. Restarts never renew
+a proof, and a machine that already has an identity is not enrolled.
 
 ## Follow-up work
 
