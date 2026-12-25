@@ -1,0 +1,54 @@
+name: homebrew
+
+# Separate from the release, so that a problem with the tap can be put right without building again.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      HOMEBREW_TAP_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The published release to put in the tap, such as v0.3.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  cask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check out the tap
+        uses: actions/checkout@v7
+        with:
+          repository: ghmeier/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - name: Update the cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern checksums.txt
+          scripts/homebrew-cask.sh "$TAG" checksums.txt > tap/Casks/ase.rb
+          cd tap
+          git add Casks/ase.rb
+          if git diff --cached --quiet; then
+            echo "The cask is already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Brew cask update for ase version $TAG"
+          git push

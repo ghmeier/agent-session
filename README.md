@@ -161,11 +161,6 @@ make install-link   # builds ~/.local/bin/ase-link
 make test
 ```
 
-To release, on a Mac with Rust from [rustup](https://rustup.rs) and `gh` logged in to an account that can write to
-`ghmeier/homebrew-tap`:
-
-```bash
-brew install goreleaser zig cargo-zigbuild
-git tag v0.2.0 && git push origin v0.2.0
-make release   # publishes to GitHub and updates the Homebrew tap
-```
+To release, push a `v*` tag. The workflow publishes to GitHub and updates the Homebrew tap with the
+`HOMEBREW_TAP_TOKEN` secret. If GitHub had no Mac free for it, rerun the failed jobs. If only the tap failed, run the
+`homebrew` workflow with the tag.
