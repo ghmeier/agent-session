@@ -53,6 +53,14 @@ deadline bounds reuse of a copied device key, but a stolen setup credential can 
 proofs while a disconnected hub trusts it. Automatic renewal beyond the deadline requires
 fresh evidence from trusted setup or provider workload identity. Never renew on heartbeats.
 
+## Provider findings
+
+Claude Code cloud environments have no setup boundary that this flow can use. A setup script cannot
+read the environment's variables, while the running agent can. The result of a setup script is
+cached unless it uses a network secret, so a bootstrapped identity would be cloned. A network secret
+is only added to HTTPS requests, and the proxy adds it to the agent's requests too. Enrollment
+there needs a different design. Other providers have not been checked.
+
 ## Follow-up work
 
 Measure the available per-instance setup and refresh hooks on each cloud provider.

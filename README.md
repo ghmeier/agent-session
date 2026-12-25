@@ -116,6 +116,9 @@ code. The provider must keep `ASE_ENROLL` out of the agent environment and logs.
 it in its own shell. Share the state directory with the agent on that machine only. Never cache it or bake it
 into an image, since that would copy the device identity.
 
+Claude Code cloud environments do not meet these conditions. Their setup scripts cannot read environment variables,
+agents can, and the result of a setup script is usually cached.
+
 With trusted builds of `ase` and `ase-link` installed, run
 
 ```sh
@@ -137,7 +140,7 @@ The connector retains the relay token, which you can rotate separately.
 
 ```bash
 ase device                 # environments and device deadlines
-ase device events          # last 128 local membership events, with refusals sampled
+ase device events          # last 128 local membership events, with at most 32 sampled refusals
 ase device revoke codex    # invalidate this credential and its cloud devices
 ```
 
