@@ -12,13 +12,15 @@ import (
 	"time"
 
 	"github.com/ghmeier/agent-session/internal/client"
+	"github.com/ghmeier/agent-session/internal/enrollment"
 )
 
 const (
 	maintenanceInterval = 5 * time.Second
 	lifetimeWhenUnused  = 10 * time.Minute
 
-	// JoinVariable holds a reusable code. A machine that is new each time, such as a cloud session, pairs with it by itself.
+	// JoinVariable holds a cloud credential or a reusable code. A machine that is new each time joins with it by itself.
+	// The agent can read it, unlike SetupSecret.
 	JoinVariable = "ASE_JOIN"
 )
 
@@ -41,12 +43,9 @@ func Serve(directory string) error {
 	if err != nil {
 		return err
 	}
-	node, err := New(device, directory)
+	node, err := newJoiningNode(device, directory, os.Getenv(JoinVariable))
 	if err != nil {
 		return err
-	}
-	if node.ticket == nil {
-		node.standingCode = os.Getenv(JoinVariable)
 	}
 	socket := client.SocketPath(directory)
 	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -70,6 +69,26 @@ func Serve(directory string) error {
 		return err
 	}
 	return nil
+}
+
+func newJoiningNode(device, directory, code string) (*Node, error) {
+	enrolling := enrollment.IsCredential(code)
+	var problem error
+	if enrolling {
+		problem = enrollAtStart(directory, code)
+	}
+	node, err := New(device, directory)
+	if err != nil {
+		return nil, err
+	}
+	if problem != nil {
+		// Sessions on this machine can still message each other.
+		node.problem = "Not enrolled with " + JoinVariable + ": " + problem.Error()
+	}
+	if node.ticket == nil && !enrolling {
+		node.standingCode = code
+	}
+	return node, nil
 }
 
 func (node *Node) makeWayForNewer(started time.Time, stop func(), local http.Handler) http.Handler {

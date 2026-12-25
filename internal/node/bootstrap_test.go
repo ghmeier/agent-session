@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ghmeier/agent-session/internal/enrollment"
 )
@@ -85,5 +86,63 @@ func TestCloudTicketNeedsOriginalDeviceKey(t *testing.T) {
 		if _, err := New("cloud", dir); err == nil || strings.Contains(err.Error(), value) {
 			t.Fatal("incorrect device key accepted or disclosed")
 		}
+	}
+}
+
+func TestNodeEnrollsAtStartOnlyOnAFreshMachine(t *testing.T) {
+	code := bootstrapCode(t, "https://relay.example.com")
+	start := func(dir, code string) *Node {
+		t.Helper()
+		n, err := newJoiningNode("machine", dir, code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	fresh := t.TempDir()
+	first := start(fresh, code)
+	if first.ticket == nil || first.problem != "" || first.standingCode != "" {
+		t.Fatalf("fresh machine did not enroll: %q", first.problem)
+	}
+	if again := start(fresh, code); again.ticket == nil || again.ticket.Device != first.ticket.Device || again.ticket.Proof.Issued != first.ticket.Proof.Issued {
+		t.Fatal("a restart changed the identity or renewed the proof")
+	}
+	if other := start(t.TempDir(), code); other.ticket.Device == first.ticket.Device {
+		t.Fatal("two machines share an identity")
+	}
+	files, err := os.ReadDir(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if data, err := os.ReadFile(filepath.Join(fresh, file.Name())); err != nil || strings.Contains(string(data), code) {
+			t.Fatalf("%s holds the credential, or cannot be read: %v", file.Name(), err)
+		}
+	}
+	expires := first.ticket.Proof.Expires()
+	first.now = func() time.Time { return expires }
+	if !strings.Contains(first.listDevices().Problem, "expired") {
+		t.Fatal("expiry is not shown")
+	}
+
+	for _, name := range []string{"device.key", "state.json"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		n := start(dir, code)
+		if n.ticket != nil || n.standingCode != "" || n.listDevices().Problem == "" {
+			t.Fatalf("enrolled over an existing %s, or hid the problem", name)
+		}
+		if data, _ := os.ReadFile(filepath.Join(dir, name)); string(data) != "{}" {
+			t.Fatalf("changed an existing %s", name)
+		}
+	}
+	damaged := t.TempDir()
+	if n := start(damaged, code[:len(code)-8]); n.ticket != nil || n.problem == "" || strings.Contains(n.problem, code[:20]) {
+		t.Fatalf("damaged credential: %q", n.problem)
+	}
+	if n := start(t.TempDir(), "REUSABLE@https://relay.example.com"); n.ticket != nil || n.standingCode == "" || n.problem != "" {
+		t.Fatal("a reusable code no longer works")
 	}
 }

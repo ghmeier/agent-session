@@ -61,7 +61,7 @@ Without a command, lists the paired devices, and those that are reached through 
 
 For cloud sessions, which run on a new machine each time:
   hub <device>                    trust a paired personal device to synchronize enrollment
-  invite --reusable --name <env>  issue a setup-only ASE_ENROLL secret once for this environment
+  invite --reusable --name <env>  issue a credential once for this environment, for ASE_ENROLL or ASE_JOIN
   bootstrap                       prepare a fresh cloud machine from ASE_ENROLL, before agent startup
   revoke <env>                    revoke the environment and its devices on this hub and sync to others
   events                          list recent membership changes

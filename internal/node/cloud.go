@@ -12,6 +12,12 @@ import (
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
 
+const (
+	eventLimit    = 128
+	refusalLimit  = 32
+	refusedAction = "refused"
+)
+
 var errCloud = errors.New("cloud membership refused or expired")
 
 func (d Device) expired(now time.Time) bool { return !d.Expires.IsZero() && !now.Before(d.Expires) }
@@ -80,8 +86,25 @@ func (s *state) grant(key string) *enrollment.Grant {
 }
 
 func (node *Node) record(action, name, id string) {
-	events := append(node.state.Events, protocol.Event{At: node.now().UTC(), Action: action, Environment: name, Device: id})
-	node.state.Events = events[max(0, len(events)-128):]
+	// admit restores the old list if saving fails, so do not edit it in place.
+	events := append(slices.Clone(node.state.Events), protocol.Event{At: node.now().UTC(), Action: action, Environment: name, Device: id})
+	// A revoked machine retries every minute. Its refusals must not push out
+	// the revocation, or the enrollments that came before it.
+	refused := func(e protocol.Event) bool { return e.Action == refusedAction }
+	for count(events, refused) > refusalLimit {
+		oldest := slices.IndexFunc(events, refused)
+		events = slices.Delete(events, oldest, oldest+1)
+	}
+	node.state.Events = events[max(0, len(events)-eventLimit):]
+}
+
+func count(events []protocol.Event, matches func(protocol.Event) bool) (found int) {
+	for _, e := range events {
+		if matches(e) {
+			found++
+		}
+	}
+	return found
 }
 
 // Admission changes only affect the device, grant and event lists. Hold the
@@ -250,7 +273,7 @@ func (node *Node) enroll(id string, r protocol.CloudRequest) (protocol.PairAnswe
 			// transport identity and local environment name enter the history.
 			if now.Sub(node.lastRefusal) >= time.Minute && deviceID.MatchString(id) {
 				node.lastRefusal = now
-				node.record("refused", node.environment(r.Proof.Key), id)
+				node.record(refusedAction, node.environment(r.Proof.Key), id)
 				node.save()
 			}
 			return errCloud

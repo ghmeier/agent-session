@@ -23,7 +23,9 @@ func (ase program) device(ctx context.Context, arguments []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(ase.output, "%s\n\nSave this once as a setup-only %s secret. Keep it out of agent environments and cached images.\n", invitation.Code, nodeserver.SetupSecret)
+		fmt.Fprintf(ase.output, "%s\n\nSave this once as a setup-only %s secret. Keep it out of agent environments and cached images.\n"+
+			"Only if the provider has no setup-only secrets, as in Claude Code cloud environments, save it as the variable %s instead.\n",
+			invitation.Code, nodeserver.SetupSecret, nodeserver.JoinVariable)
 		return nil
 	case len(arguments) == 2 && arguments[0] == "hub":
 		if err := ase.node.TrustHub(ctx, arguments[1]); err != nil {
@@ -103,6 +105,9 @@ func (ase program) listDevices(ctx context.Context) error {
 		return err
 	}
 	fmt.Fprintf(ase.output, "This device: %s\nRelay: %s\n", list.Name, cmp.Or(withoutToken(list.Relay), "none, so devices connect on the same network only"))
+	if list.Problem != "" {
+		fmt.Fprintln(ase.output, list.Problem)
+	}
 	if len(list.Environments) > 0 {
 		fmt.Fprintln(ase.output, "Cloud environments:", strings.Join(list.Environments, ", "))
 	}

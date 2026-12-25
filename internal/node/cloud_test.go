@@ -419,3 +419,30 @@ func TestOrdinaryPeerCannotAuthorizeCloudEnrollment(t *testing.T) {
 		t.Fatal("peer used local enrollment administration")
 	}
 }
+
+func TestRefusalsDoNotPushOutTheRevocation(t *testing.T) {
+	f := newFabric()
+	hub, local := f.add(t, "hub")
+	cloud, _ := cloudMachine(t, f, "worker", cloudCode(t, local, "codex"))
+	clock := time.Now()
+	hub.now = func() time.Time { return clock }
+	cloud.now = hub.now
+	maintain(t, cloud, hub)
+	if err := local.RevokeCloud(t.Context(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 * eventLimit {
+		clock = clock.Add(joinRetryInterval)
+		maintain(t, cloud)
+	}
+	recorded := map[string]int{}
+	for _, e := range hub.state.Events {
+		recorded[e.Action]++
+	}
+	if recorded["enrolled"] != 1 || recorded["revoked"] != 1 || recorded[refusedAction] != refusalLimit {
+		t.Fatalf("history after repeated refusals: %v", recorded)
+	}
+	if last := hub.state.Events[len(hub.state.Events)-1]; !last.At.Equal(clock.UTC()) {
+		t.Fatal("the latest refusal was dropped")
+	}
+}

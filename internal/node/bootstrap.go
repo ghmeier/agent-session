@@ -29,18 +29,7 @@ func Bootstrap(directory, code string) error {
 	if strings.TrimSpace(code) == "" {
 		return errors.New("set " + SetupSecret + " in trusted setup before running ase device bootstrap")
 	}
-	public, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return err
-	}
-	ticket, err := enrollment.Prepare(code, hex.EncodeToString(public), time.Now())
-	if err != nil {
-		return err
-	}
-	if !secureRelay(ticket.Relay) {
-		return errors.New("cloud enrollment requires an HTTPS relay")
-	}
-	data, err := json.Marshal(ticket)
+	key, ticket, err := newIdentity(code)
 	if err != nil {
 		return err
 	}
@@ -55,10 +44,10 @@ func Bootstrap(directory, code string) error {
 		return err
 	}
 	defer os.RemoveAll(staging)
-	if err := os.WriteFile(filepath.Join(staging, "device.key"), []byte(hex.EncodeToString(private.Seed())), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(staging, "device.key"), key, 0600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(staging, ticketFile), data, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(staging, ticketFile), ticket, 0600); err != nil {
 		return err
 	}
 	// os.Rename refuses an existing directory. Also reject files and symlinks,
@@ -69,6 +58,51 @@ func Bootstrap(directory, code string) error {
 		return err
 	}
 	return os.Rename(staging, directory)
+}
+
+func newIdentity(code string) (key, ticket []byte, err error) {
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	prepared, err := enrollment.Prepare(code, hex.EncodeToString(public), time.Now())
+	if err != nil {
+		return nil, nil, err
+	}
+	if !secureRelay(prepared.Relay) {
+		return nil, nil, errors.New("cloud enrollment requires an HTTPS relay")
+	}
+	ticket, err = json.Marshal(prepared)
+	return []byte(hex.EncodeToString(private.Seed())), ticket, err
+}
+
+// enrollAtStart serves machines without a trusted setup step, where the agent
+// can read the credential. The node calls it while holding the directory's lock.
+// An existing ticket is kept even after its deadline, so restarts never renew it.
+func enrollAtStart(directory, code string) error {
+	if _, err := os.Lstat(filepath.Join(directory, ticketFile)); err == nil {
+		return nil
+	}
+	for _, name := range []string{"device.key", "state.json"} {
+		if _, err := os.Lstat(filepath.Join(directory, name)); !errors.Is(err, os.ErrNotExist) {
+			return errors.New("this machine already has a device identity or state, so it was not enrolled; start a fresh one")
+		}
+	}
+	key, ticket, err := newIdentity(code)
+	if err != nil {
+		return err
+	}
+	// Write the ticket first. Without its key, the node refuses to start
+	// instead of continuing under an identity that never enrolled.
+	path := filepath.Join(directory, ticketFile)
+	if err = os.WriteFile(path, ticket, 0600); err == nil {
+		err = os.WriteFile(filepath.Join(directory, "device.key"), key, 0600)
+	}
+	if err != nil {
+		os.Remove(filepath.Join(directory, "device.key"))
+		os.Remove(path)
+	}
+	return err
 }
 
 func readTicket(directory string) (*enrollment.Ticket, error) {

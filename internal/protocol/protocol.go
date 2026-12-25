@@ -166,6 +166,7 @@ type Device struct {
 
 type DeviceList struct {
 	Environments []string `json:"environments,omitempty"`
+	Problem      string   `json:"problem,omitempty"`
 	Events       []Event  `json:"events,omitempty"`
 	Name         string   `json:"name"`
 	Relay        string   `json:"relay,omitempty"`
