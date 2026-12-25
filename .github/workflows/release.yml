@@ -19,16 +19,13 @@ jobs:
     strategy:
       matrix:
         include:
-          - platform: linux_amd64
+          - system: linux
             runner: ubuntu-latest
-          - platform: linux_arm64
-            runner: ubuntu-latest
-          # Only a Mac can build for macOS.
-          - platform: darwin_amd64
+          # Only a Mac can build for macOS. One job builds both, because GitHub cancels a job that
+          # gets no Mac within 15 minutes, which happens.
+          - system: darwin
             runner: macos-latest
-          - platform: darwin_arm64
-            runner: macos-latest
-    name: connector (${{ matrix.platform }})
+    name: connector (${{ matrix.system }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -39,12 +36,12 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/zig"
           export PATH="$RUNNER_TEMP/zig/bin:$PATH"
           pip install --quiet cargo-zigbuild ziglang
-          scripts/build-connector.sh ${{ matrix.platform }}
+          scripts/build-connector.sh ${{ matrix.system }}_amd64 ${{ matrix.system }}_arm64
       - name: Keep the connector for the release
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.platform }}
-          path: link-programs/${{ matrix.platform }}
+          name: connector-${{ matrix.system }}
+          path: link-programs
           if-no-files-found: error
 
   release:
@@ -67,6 +64,7 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           path: link-programs
+          merge-multiple: true
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:

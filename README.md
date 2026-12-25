@@ -162,4 +162,5 @@ make test
 ```
 
 To release, push a `v*` tag. The workflow publishes to GitHub and updates the Homebrew tap with the
-`HOMEBREW_TAP_TOKEN` secret. If only the tap failed, run the `homebrew` workflow with the tag.
+`HOMEBREW_TAP_TOKEN` secret. If GitHub had no Mac free for it, rerun the failed jobs. If only the tap failed, run the
+`homebrew` workflow with the tag.

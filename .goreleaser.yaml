@@ -38,8 +38,7 @@ checksum:
   name_template: checksums.txt
 
 release:
-  # Lets a release that stopped halfway be run again.
-  replace_existing_draft: true
+  # Lets a job that is run again replace the files it already uploaded.
   replace_existing_artifacts: true
   extra_files:
     - glob: scripts/cloud.sh
