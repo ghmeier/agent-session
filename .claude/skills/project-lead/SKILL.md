@@ -40,10 +40,11 @@ from the plan. The refactorer verifies the result and opens the PR, so no PR exi
 Then wait on CI from your own session, not a subagent:
 
 ```bash
-./scripts/wait-for-ci.sh <number>        # Bash tool, run_in_background: true
+gh pr checks <number> --watch        # Bash tool, run_in_background: true
 ```
 
-It wakes you with the errors and what to do next. Send fixes to an implementer with that output. Never tag or
+It wakes you when every check has finished. If one failed, read its log with `gh run view --job <id> --log-failed`
+and send the error to an implementer. Never tag or
 release: tell the user when the work is ready for one.
 
 ## 4. Keep it moving
