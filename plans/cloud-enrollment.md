@@ -72,7 +72,7 @@ a proof, and a machine that already has an identity is not enrolled.
 Measure the available per-instance setup and refresh hooks on each cloud provider.
 Add provider-backed renewal only where it can independently verify continued authorization.
 Evaluate a maximum age for disconnected hub policy, trading offline availability for a
-tighter revocation bound. Keep optional Tailscale transport separate from enrollment.
+tighter revocation bound. Tailscale only gives a machine a path to its hubs. Being on the tailnet is not enrollment.
 
 ## Rollout checklist
 

@@ -12,7 +12,7 @@ import (
 
 func bootstrapCode(t *testing.T, relay string) string {
 	t.Helper()
-	_, code, err := enrollment.Issue("codex", relay, []string{idOf("hub")})
+	_, code, err := enrollment.Issue("codex", enrollment.Places{Relay: relay}, []string{idOf("hub")})
 	if err != nil {
 		t.Fatal(err)
 	}

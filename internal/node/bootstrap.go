@@ -23,6 +23,13 @@ func secureRelay(relay string) bool {
 	return strings.HasPrefix(relay, "https://") && validateRelay(relay) == nil
 }
 
+func canFindHubs(ticket enrollment.Ticket) bool {
+	if ticket.Relay == "" {
+		return len(ticket.Addresses) > 0
+	}
+	return secureRelay(ticket.Relay)
+}
+
 // Bootstrap runs before the agent, without starting a daemon or contacting a hub.
 // ase-link reads a hex-encoded Ed25519 seed from device.key.
 func Bootstrap(directory, code string) error {
@@ -69,8 +76,8 @@ func newIdentity(code string) (key, ticket []byte, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if !secureRelay(prepared.Relay) {
-		return nil, nil, errors.New("cloud enrollment requires an HTTPS relay")
+	if !canFindHubs(prepared) {
+		return nil, nil, errors.New("this code has neither an HTTPS relay nor an address of a hub; make a new one with ase device invite --reusable --name <env>")
 	}
 	ticket, err = json.Marshal(prepared)
 	return []byte(hex.EncodeToString(private.Seed())), ticket, err
@@ -114,7 +121,7 @@ func readTicket(directory string) (*enrollment.Ticket, error) {
 		return nil, err
 	}
 	var ticket enrollment.Ticket
-	if json.Unmarshal(data, &ticket) != nil || !ticket.Grant.Valid() || !secureRelay(ticket.Relay) ||
+	if json.Unmarshal(data, &ticket) != nil || !ticket.Grant.Valid() || !canFindHubs(ticket) ||
 		!ticket.Grant.Accepts(ticket.Grant.Hubs[0], ticket.Device, ticket.Proof, time.Unix(ticket.Proof.Issued, 0)) {
 		return nil, errors.New("invalid cloud enrollment ticket")
 	}

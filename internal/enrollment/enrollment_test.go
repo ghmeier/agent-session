@@ -9,7 +9,7 @@ import (
 func TestProofIsBoundToDeviceHubAndDeadline(t *testing.T) {
 	now := time.Unix(1777777777, 0)
 	hub, cloud, other := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
-	g, code, err := Issue("codex", "https://relay.example.com", []string{hub})
+	g, code, err := Issue("codex", Places{Relay: "https://relay.example.com"}, []string{hub})
 	if err != nil {
 		t.Fatal(err)
 	}
