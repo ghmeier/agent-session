@@ -59,13 +59,18 @@ func (g Grant) Valid() bool {
 // IsCredential tells a cloud credential from the code that pairs any device.
 func IsCredential(code string) bool { return strings.HasPrefix(strings.TrimSpace(code), prefix) }
 
-type credential struct {
-	Grant Grant
-	Relay string
-	Seed  []byte
+type Places struct {
+	Relay     string
+	Addresses map[string][]string `json:",omitempty"`
 }
 
-func Issue(name, relay string, hubs []string) (Grant, string, error) {
+type credential struct {
+	Grant Grant
+	Places
+	Seed []byte
+}
+
+func Issue(name string, places Places, hubs []string) (Grant, string, error) {
 	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		return Grant{}, "", err
@@ -74,7 +79,7 @@ func Issue(name, relay string, hubs []string) (Grant, string, error) {
 	if !g.Valid() {
 		return Grant{}, "", errors.New("use a name of 1–40 letters, digits, underscores or hyphens and at most 32 hubs")
 	}
-	data, err := json.Marshal(credential{g, relay, private.Seed()})
+	data, err := json.Marshal(credential{g, places, private.Seed()})
 	return g, prefix + base64.RawURLEncoding.EncodeToString(data), err
 }
 
@@ -101,8 +106,8 @@ func (g Grant) Accepts(hub, device string, p Proof, now time.Time) bool {
 
 // Ticket is all that remains on the machine besides its own transport key.
 type Ticket struct {
-	Grant  Grant
-	Relay  string
+	Grant Grant
+	Places
 	Device string
 	Proof  Proof
 }
@@ -123,5 +128,5 @@ func Prepare(code, device string, now time.Time) (Ticket, error) {
 	}
 	proof := Proof{Key: c.Grant.Key, Issued: now.Unix()}
 	proof.Signature = ed25519.Sign(key, proof.message(device))
-	return Ticket{c.Grant, c.Relay, device, proof}, nil
+	return Ticket{c.Grant, c.Places, device, proof}, nil
 }

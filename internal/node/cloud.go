@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -140,6 +141,16 @@ func (node *Node) trustHub(name string) error {
 	})
 }
 
+// Tailscale gives each device addresses in these ranges and does not change them.
+var tailnetRanges = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")}
+
+func onTailnet(addresses []string) []string {
+	return slices.DeleteFunc(slices.Clone(addresses), func(address string) bool {
+		parsed, err := netip.ParseAddrPort(address)
+		return err != nil || !slices.ContainsFunc(tailnetRanges, func(tailnet netip.Prefix) bool { return tailnet.Contains(parsed.Addr()) })
+	})
+}
+
 func (node *Node) cloudInvite(name string) (protocol.Invitation, error) {
 	if err := enrollment.ValidateName(name); err != nil {
 		return protocol.Invitation{}, err
@@ -153,10 +164,11 @@ func (node *Node) cloudInvite(name string) (protocol.Invitation, error) {
 	if err != nil {
 		return protocol.Invitation{}, err
 	}
+	addresses := node.network.Addresses()
 	var invite protocol.Invitation
 	err = node.admit(func(s *state) error {
-		if !secureRelay(s.Relay) {
-			return errors.New("set an HTTPS relay before creating a cloud environment")
+		if s.Relay != "" && !secureRelay(s.Relay) {
+			return errors.New("a cloud environment needs the relay to use HTTPS")
 		}
 		for _, g := range s.Grants {
 			if g.Name == name && !g.Revoked {
@@ -164,12 +176,24 @@ func (node *Node) cloudInvite(name string) (protocol.Invitation, error) {
 			}
 		}
 		hubs := []string{id}
+		places := enrollment.Places{Relay: s.Relay, Addresses: map[string][]string{}}
+		if own := onTailnet(addresses); len(own) > 0 {
+			places.Addresses[id] = own
+		} else if s.Relay == "" {
+			return errors.New("cloud machines cannot reach this device; connect it to Tailscale or set an HTTPS relay first")
+		}
 		for _, d := range s.Devices {
-			if d.Hub {
-				hubs = append(hubs, d.ID)
+			if !d.Hub {
+				continue
+			}
+			hubs = append(hubs, d.ID)
+			if known := onTailnet(d.Addresses); len(known) > 0 {
+				places.Addresses[d.ID] = known
+			} else if s.Relay == "" {
+				return fmt.Errorf("cloud machines cannot reach the hub %s; connect it to Tailscale or set an HTTPS relay first", d.Name)
 			}
 		}
-		g, code, err := enrollment.Issue(name, s.Relay, hubs)
+		g, code, err := enrollment.Issue(name, places, hubs)
 		if err != nil {
 			return err
 		}
@@ -341,7 +365,7 @@ func (node *Node) joinHubs(ctx context.Context) {
 			continue
 		}
 		group.Go(func() {
-			route := protocol.Route{Relay: t.Relay}
+			route := usable(protocol.Route{Relay: t.Relay, Addresses: t.Addresses[hub]})
 			answer, err := node.peer(Device{ID: hub, Route: route}).Enroll(ctx, request)
 			if err != nil {
 				return

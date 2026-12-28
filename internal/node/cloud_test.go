@@ -3,6 +3,8 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -200,7 +202,7 @@ func TestCloudWaitsForAnyHubAndRevocationsSurviveRestart(t *testing.T) {
 }
 
 func TestBootstrapProducesFreshIdentityWithoutSetupSecret(t *testing.T) {
-	_, code, err := enrollment.Issue("codex", "https://relay.example.com", []string{idOf("hub")})
+	_, code, err := enrollment.Issue("codex", enrollment.Places{Relay: "https://relay.example.com"}, []string{idOf("hub")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +238,46 @@ func TestBootstrapProducesFreshIdentityWithoutSetupSecret(t *testing.T) {
 	defer n.network.Stop()
 	if id != n.ticket.Device {
 		t.Fatal("ase-link identity differs from setup proof")
+	}
+}
+
+type addressedNetwork struct {
+	network
+	addresses []string
+	reaches   string
+}
+
+func (network addressedNetwork) Addresses() []string { return network.addresses }
+
+func (network addressedNetwork) Dial(ctx context.Context, device string, route protocol.Route) (net.Conn, error) {
+	if network.reaches != "" && !slices.Equal(route.Addresses, []string{network.reaches}) {
+		return nil, errors.New("no route")
+	}
+	return network.network.Dial(ctx, device, route)
+}
+
+func TestCloudMachineJoinsAtTheHubsTailnetAddressWithoutARelay(t *testing.T) {
+	const tailnetAddress = "100.101.102.103:4567"
+	f := newFabric()
+	hub, local := f.add(t, "hub")
+	if _, err := local.CloudInvite(t.Context(), "codex"); err == nil {
+		t.Fatal("issued a credential that cannot reach the hub")
+	}
+	hub.network = addressedNetwork{network: hub.network, addresses: []string{"192.168.0.2:4567", tailnetAddress}}
+
+	invite, err := local.CloudInvite(t.Context(), "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Bootstrap(filepath.Join(shortDirectory(t), "state"), invite.Code); err != nil {
+		t.Fatal(err)
+	}
+	cloud, _ := cloudMachine(t, f, "worker", invite.Code)
+	cloud.network = addressedNetwork{network: cloud.network, reaches: tailnetAddress}
+	maintain(t, cloud)
+
+	if _, joined := hub.nameOf(cloud.ticket.Device); !joined {
+		t.Fatal("the cloud machine did not join")
 	}
 }
 
@@ -308,7 +350,7 @@ func TestCloudAdmissionOverRealConnector(t *testing.T) {
 	}
 	dir := shortDirectory(t)
 	hub := start(dir)
-	grant, code, err := enrollment.Issue("codex", "https://relay.example.com", []string{hub.id})
+	grant, code, err := enrollment.Issue("codex", enrollment.Places{Relay: "https://relay.example.com"}, []string{hub.id})
 	if err != nil {
 		t.Fatal(err)
 	}

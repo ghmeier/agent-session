@@ -71,7 +71,11 @@ each other's sessions as if they were paired, and `ase device` shows which devic
 far, and every device needs a version of `ase` that can do it. A device that you remove can still be reached by the
 others it is paired with, so remove it on each of them.
 
-Devices on the same network connect directly. On different networks, run an
+Devices on the same network connect directly. So do devices on the same [Tailscale](https://tailscale.com) network (a
+tailnet), wherever they are, if its access rules allow UDP between them. Pair them while Tailscale is connected on both.
+Being on the tailnet does not let a device in; it still has to be paired.
+
+Otherwise, run an
 [iroh relay](https://github.com/n0-computer/iroh/tree/main/iroh-relay) that both can reach, with a token in its
 configuration:
 
@@ -94,8 +98,8 @@ It tries each hub every minute until connected, then uses the usual `ase who`, `
 
 #### Configure your personal devices once
 
-Set up an HTTPS relay as above. One personal device is enough. For a second hub, pair the two devices, use the same
-relay on both, and run `ase device hub desktop` on the laptop and `ase device hub laptop` on the desktop. Use the
+Set up an HTTPS relay as above, or [use Tailscale](#cloud-sessions-over-tailscale). One personal device is enough. For a
+second hub, pair the two devices, use the same relay on both if you have one, and run `ase device hub desktop` on the laptop and `ase device hub laptop` on the desktop. Use the
 names from `ase device`. For more hubs, pair each one with the others and designate them on both ends.
 Only designate devices you trust to authorize cloud sessions.
 
@@ -111,7 +115,7 @@ hubs. To change it, revoke the credential on all hubs before unpairing any of th
 
 #### Configure the cloud environment once
 
-Allow the relay host. Use a trusted setup step that runs on **each fresh machine**, before any agent or repository
+Allow the relay host, if you use a relay. Use a trusted setup step that runs on **each fresh machine**, before any agent or repository
 code. The provider must keep `ASE_ENROLL` out of the agent environment and logs. A setup script can only unset
 it in its own shell. Share the state directory with the agent on that machine only. Never cache it or bake it
 into an image, since that would copy the device identity.
@@ -147,6 +151,24 @@ applies: a machine leaves after 24 hours, also if the session is resumed later, 
 
 `ASE_JOIN` also still takes a code from `ase device invite --reusable`, which has neither limit. After replacing it,
 run `ase device revoke` to unpair the devices that joined with it.
+
+#### Cloud sessions over Tailscale
+
+If a hub is on Tailscale when you create the credential, the code includes its Tailscale address, and no relay is
+needed. Without a relay, every hub must be on Tailscale. A cloud machine has to join the tailnet itself:
+
+- It needs `/dev/net/tun` and permission to open a tunnel. Tailscale's userspace networking does not work with `ase`.
+- Allow `*.tailscale.com`. If UDP is blocked, Tailscale sends the traffic through its own relays.
+- In Claude Code cloud, run `cloud-tailscale.sh install` from [this script](scripts/cloud-tailscale.sh) in the setup
+  script. Each machine then logs in when its first session starts, with the environment variable `TS_CLIENT_SECRET`:
+  the secret of a Tailscale OAuth client that has only the `auth_keys` scope and the tag `tag:ase-cloud`.
+- Elsewhere, start `tailscaled --state=mem:` on each fresh machine, so that machines do not share an identity.
+- Agents can read that secret and add machines with the tag. Before you create it, limit the tag with access rules: it
+  needs to reach only your hubs, on the UDP port in `~/.local/state/agent-session/port`, and your hubs need to reach it
+  over UDP. A rule whose source is `*` applies to the tag too.
+
+A code keeps the address and port that the hub had. If that port is ever taken when `ase` starts, `ase` changes it, and
+fresh machines need a new code.
 
 #### Inspect or revoke
 
