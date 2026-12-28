@@ -7,7 +7,7 @@ description: >
   minimal, focused changes.
 ---
 
-CLAUDE.md has the commands, layout, boundaries and conventions. This skill covers the order of work and what
+CLAUDE.md has the commands, boundaries and conventions. This skill covers the order of work and what
 CLAUDE.md, `scripts/ship.py` and the hooks don't.
 
 ## 1. Set up

@@ -23,7 +23,7 @@ you judge the approach. The node, the protocol, enrollment and `plugin/` need a 
 Stop at the first level with a serious problem. Don't comment on names in code that needs to be rewritten.
 
 **Approach**
-- Is the logic in the package that owns it (see the layout and boundaries in CLAUDE.md)?
+- Is the logic in the package that owns it (see the boundaries in CLAUDE.md)?
 - Does something here already do this, or most of it? Is there a simpler way?
 
 **Correctness**

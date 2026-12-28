@@ -23,20 +23,6 @@ node, or the mailboxes and paired devices under the home directory. To try the p
 
 Releases are made by pushing a `v*` tag. Never tag.
 
-## Layout
-
-- `cmd/ase`: the command-line parser and help text.
-- `internal/node`: the node that holds sessions, messages and devices, and the `ase-link` bridge (`link.go`).
-- `internal/client`: how commands reach the node over its socket, and where its state lives.
-- `internal/hook`: what the agent hooks read and print. `internal/setup` installs the plugin into each agent.
-- `internal/protocol`: messages and how a message finds its session. `internal/enrollment`: cloud credentials.
-  `internal/checkout` and `internal/process` read a session's repository and agent process.
-- `scripts/cloud*.sh`, `plugin/` and `.claude-plugin/` are the product users install. `.goreleaser.yaml` archives
-  only `LICENSE`, `README.md`, `ase` and `ase-link`, so nothing under `.claude/` or `scripts/ship.py` may be added
-  to a release.
-- `plans/` holds an older plan. New plans, research and handoffs are written with `apl` into `.apl/`, named
-  `<type>/<YYYY-MM-DD>-<slug>`.
-
 ## Boundaries to keep
 
 - Only `internal/node` starts `ase-link`; everything else talks to the node through `internal/client`.
@@ -45,6 +31,8 @@ Releases are made by pushing a `v*` tag. Never tag.
   is not on `PATH`, and CI puts `link/target/debug` there.
 - The setup credential in the environment is removed before `ase` starts any subprocess. Keep it that way.
 - The README covers setup and everyday use only.
+- `scripts/cloud*.sh`, `plugin/` and `.claude-plugin/` are the product users install. Nothing under `.claude/`, nor
+  `scripts/ship.py`, may be added to a release.
 
 ## Conventions
 
@@ -60,6 +48,7 @@ regression that no other test catches. Assert against the fixture's own values, 
 
 ## Working here
 
+- Plans, research and handoffs are written with `apl` into `.apl/`, named `<type>/<YYYY-MM-DD>-<slug>`.
 - Worktrees are managed with [worktrunk](https://worktrunk.dev): `wt switch --create <branch> --base origin/main`.
 - Larger work follows the `project-lead` skill, which delegates to the `implementer`, `refactorer` and
   `code-reviewer` agents. Pull requests are opened with `scripts/ship.py`, never `gh pr create`.
