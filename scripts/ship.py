@@ -17,7 +17,7 @@ FAILURE_LINES = 40
 CHECK_TIMEOUT_SECONDS = 1200
 MODULE = "github.com/ghmeier/agent-session"
 CONNECTOR_PACKAGE = f"{MODULE}/internal/node"
-TITLE_PATTERN = re.compile(r"^(?![a-z]+(\([^)]+\))?: )[A-Z][^\n]*[^.\n]$")
+TITLE_PATTERN = re.compile(r"^(?![A-Za-z]+(\([^)]+\))?: )[A-Z][^\n]*[^.\n]$")
 VERIFY_LINE_PATTERN = re.compile(r"^- verify: .*$", re.MULTILINE)
 
 
