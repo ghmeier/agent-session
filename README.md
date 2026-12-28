@@ -71,7 +71,11 @@ each other's sessions as if they were paired, and `ase device` shows which devic
 far, and every device needs a version of `ase` that can do it. A device that you remove can still be reached by the
 others it is paired with, so remove it on each of them.
 
-Devices on the same network connect directly. On different networks, run an
+Devices on the same network connect directly. So do devices on the same [Tailscale](https://tailscale.com) network (a
+tailnet), wherever they are, if its access rules allow UDP between them. Pair them while Tailscale is connected on both.
+Being on the tailnet does not let a device in; it still has to be paired.
+
+Otherwise, run an
 [iroh relay](https://github.com/n0-computer/iroh/tree/main/iroh-relay) that both can reach, with a token in its
 configuration:
 

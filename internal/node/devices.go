@@ -309,7 +309,7 @@ func (node *Node) join(ctx context.Context, code string) (protocol.Device, error
 	answer, err := node.peer(inviter).Pair(ctx, protocol.PairRequest{Secret: secret, Name: node.name(), Route: node.route()})
 	var unreachable client.ConnectionError
 	if errors.As(err, &unreachable) {
-		return protocol.Device{}, fmt.Errorf("the other device could not be reached; both need to be awake, and on the same network or on a relay that both can use (%w)", unreachable.Err)
+		return protocol.Device{}, fmt.Errorf("the other device could not be reached; both need to be awake, and on the same network or tailnet, or on a relay that both can use (%w)", unreachable.Err)
 	}
 	if err != nil {
 		return protocol.Device{}, err

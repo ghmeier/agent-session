@@ -90,7 +90,7 @@ func (ase program) device(ctx context.Context, arguments []string) error {
 			return err
 		}
 		if relay == "" {
-			fmt.Fprintln(ase.output, "The relay is off. Devices connect on the same network only.")
+			fmt.Fprintln(ase.output, "The relay is off. Devices connect on the same network or tailnet only.")
 			return nil
 		}
 		fmt.Fprintf(ase.output, "The relay is %s. Devices that you invite from now on use it too.\n", withoutToken(relay))
@@ -104,7 +104,7 @@ func (ase program) listDevices(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(ase.output, "This device: %s\nRelay: %s\n", list.Name, cmp.Or(withoutToken(list.Relay), "none, so devices connect on the same network only"))
+	fmt.Fprintf(ase.output, "This device: %s\nRelay: %s\n", list.Name, cmp.Or(withoutToken(list.Relay), "none, so devices connect on the same network or tailnet only"))
 	if list.Problem != "" {
 		fmt.Fprintln(ase.output, list.Problem)
 	}

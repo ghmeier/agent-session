@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     io::BufRead,
-    net::SocketAddr,
+    net::{Ipv4Addr, SocketAddr},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Arc,
@@ -69,7 +69,7 @@ async fn run() -> Result<()> {
 
     let key = load_key(&directory.join("device.key"))?;
     let own_relay = relay.as_ref().map(|relay| relay.url.clone());
-    let endpoint = bind(key, relay).await?;
+    let endpoint = bind_to_saved_port(key, relay, &directory.join("port")).await?;
     let outgoing = directory.join("link.socket");
     let _ = std::fs::remove_file(&outgoing);
     let listener = UnixListener::bind(&outgoing).context("opening link.socket")?;
@@ -118,7 +118,38 @@ fn load_key(path: &Path) -> Result<SecretKey> {
     }
 }
 
-async fn bind(key: SecretKey, relay: Option<RelayConfig>) -> Result<Endpoint> {
+/// Without a relay, a device on another network is only found again at an address it had before.
+async fn bind_to_saved_port(
+    key: SecretKey,
+    relay: Option<RelayConfig>,
+    path: &Path,
+) -> Result<Endpoint> {
+    let saved = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(0);
+    let endpoint = match bind(key.clone(), relay.clone(), saved).await {
+        Err(error) if saved != 0 => {
+            eprintln!("port {saved} is not available, so another is used: {error:#}");
+            bind(key, relay, 0).await?
+        }
+        bound => bound?,
+    };
+    let bound = endpoint
+        .bound_sockets()
+        .into_iter()
+        .find(SocketAddr::is_ipv4)
+        .context("no IPv4 port was opened")?
+        .port();
+    if bound != saved
+        && let Err(error) = std::fs::write(path, bound.to_string())
+    {
+        eprintln!("saving the port: {error}");
+    }
+    Ok(endpoint)
+}
+
+async fn bind(key: SecretKey, relay: Option<RelayConfig>, port: u16) -> Result<Endpoint> {
     let mode = match relay {
         Some(relay) => RelayMode::Custom(RelayMap::from_iter([relay])),
         None => RelayMode::Disabled,
@@ -144,6 +175,7 @@ async fn bind(key: SecretKey, relay: Option<RelayConfig>) -> Result<Endpoint> {
             CaTlsConfig::system().with_extra_roots(TLS_SERVER_ROOT_CERTS.iter().cloned()),
         )
         .portmapper_config(PortmapperConfig::Disabled)
+        .bind_addr((Ipv4Addr::UNSPECIFIED, port))?
         .bind()
         .await?;
     match MdnsAddressLookup::builder().build(endpoint.id()) {
@@ -428,6 +460,34 @@ async fn hand_to_node(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn port_of(endpoint: &Endpoint) -> u16 {
+        let sockets = endpoint.bound_sockets();
+        sockets
+            .iter()
+            .find(|address| address.is_ipv4())
+            .unwrap()
+            .port()
+    }
+
+    #[tokio::test]
+    async fn a_restarted_connector_keeps_its_port_unless_it_is_taken() {
+        let path = std::env::temp_dir().join(format!("ase-link-port-{}", std::process::id()));
+        let key = SecretKey::generate();
+
+        let first = bind_to_saved_port(key.clone(), None, &path).await.unwrap();
+        let port = port_of(&first);
+        first.close().await;
+        drop(first);
+        let restarted = bind_to_saved_port(key.clone(), None, &path).await.unwrap();
+        let while_taken = bind_to_saved_port(key, None, &path).await.unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        assert_eq!(port_of(&restarted), port);
+        assert_ne!(port_of(&while_taken), port);
+        assert_eq!(saved, port_of(&while_taken).to_string());
+    }
 
     #[test]
     fn a_relay_token_is_decoded_and_kept_out_of_the_relay_address() {
