@@ -17,7 +17,7 @@ fi
 prompt=$(jq -r '.tool_input.prompt // empty' <<<"$input")
 
 explicit_pr_ci='wait-for-ci|gh pr checks|statusCheckRollup|check[-_]runs|\bCI\b'
-pr_reference='\bPRs?\b|#[0-9]{4,}'
+pr_reference='\bPRs?\b|#[0-9]+'
 watch_word='watch|check|status|poll'
 
 if ! grep -qiE "$explicit_pr_ci" <<<"$prompt"; then
