@@ -1,0 +1,9 @@
+{
+  "pr_commands": ["scripts/ship.py open-pr"],
+  "exclude_paths": [
+    ".claude/**",
+    ".apl/**",
+    "link/target/**",
+    "**/testdata/**"
+  ]
+}
