@@ -518,7 +518,7 @@ func (node *Node) refreshDevices(ctx context.Context) {
 }
 
 func (node *Node) greeted(id string, greeting protocol.Greeting) (protocol.DeviceStatus, error) {
-	route := node.route()
+	route, sessions := node.route(), withoutPlaces(described(node.ownSessions()))
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
 	if node.active(id) == nil {
@@ -530,7 +530,7 @@ func (node *Node) greeted(id string, greeting protocol.Greeting) (protocol.Devic
 		node.save()
 	}
 	return protocol.DeviceStatus{
-		Grants: node.grantsFor(id), Route: route, Sessions: withoutPlaces(node.state.Sessions), Mailboxes: node.ownMailboxes(),
+		Grants: node.grantsFor(id), Route: route, Sessions: sessions, Mailboxes: node.ownMailboxes(),
 		AcceptsPassedOn: true, Shared: node.devicesToShareWith(id),
 	}, nil
 }

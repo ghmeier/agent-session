@@ -73,6 +73,7 @@ func TestHooksKeepTheStatusOfTheSession(t *testing.T) {
 		{"PermissionRequest", "", protocol.StatusBlocked},
 		{"PostToolUse", "", protocol.StatusBusy},
 		{"Stop", "", protocol.StatusIdle},
+		{"Interrupt", `,"reason":"permission_denied"`, protocol.StatusIdle},
 	}
 	for _, test := range tests {
 		t.Run(test.event+test.extra, func(t *testing.T) {

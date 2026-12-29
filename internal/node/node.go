@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ghmeier/agent-session/internal/claudecode"
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/enrollment"
 	"github.com/ghmeier/agent-session/internal/process"
@@ -107,9 +108,13 @@ func (node *Node) change(apply func(state *state) error) error {
 	if err := apply(&node.state); err != nil {
 		return err
 	}
+	node.announceChange()
+	return node.save()
+}
+
+func (node *Node) announceChange() {
 	close(node.changed)
 	node.changed = make(chan struct{})
-	return node.save()
 }
 
 func (node *Node) save() (err error) {
@@ -157,17 +162,6 @@ func (node *Node) register(session protocol.Session) error {
 	})
 }
 
-func (node *Node) setStatus(id string, status protocol.Status) error {
-	return node.change(func(state *state) error {
-		session := state.session(id)
-		if session == nil {
-			return errUnknownSession(id)
-		}
-		session.Status, session.LastActive = status, node.now()
-		return nil
-	})
-}
-
 func (node *Node) end(id string) error {
 	return node.change(func(state *state) error {
 		state.Sessions = slices.DeleteFunc(state.Sessions, func(session protocol.Session) bool { return session.ID == id })
@@ -197,6 +191,16 @@ func (node *Node) knownSessions() []protocol.Session {
 	}
 	for _, device := range node.sharedDevices() {
 		sessions = append(sessions, device.Sessions...)
+	}
+	return sessions
+}
+
+func described(sessions []protocol.Session) []protocol.Session {
+	sessions = slices.Clone(sessions)
+	for index, session := range sessions {
+		if session.DeviceID == "" {
+			sessions[index] = claudecode.Describe(session)
+		}
 	}
 	return sessions
 }
@@ -424,10 +428,8 @@ func (node *Node) receive(ctx context.Context, id string, wait bool) ([]protocol
 		node.mutex.Lock()
 		node.waiters[id]++
 		waiter = node.waiters[id]
+		node.announceChange()
 		node.mutex.Unlock()
-		if err := node.setStatus(id, protocol.StatusIdle); err != nil {
-			return nil, err
-		}
 	}
 	for {
 		messages, changed, err := node.take(ctx, id, waiter)
@@ -455,8 +457,11 @@ func (node *Node) take(ctx context.Context, id string, waiter int) ([]protocol.M
 	if ctx.Err() != nil {
 		return nil, nil, ctx.Err()
 	}
-	if waiter > 0 && (node.waiters[id] != waiter || session.Status != protocol.StatusIdle) {
+	if waiter > 0 && node.waiters[id] != waiter {
 		return nil, nil, nil
+	}
+	if waiter > 0 && session.Status != protocol.StatusIdle {
+		return nil, node.changed, nil
 	}
 	var taken []protocol.Message
 	known := node.knownSessions()
