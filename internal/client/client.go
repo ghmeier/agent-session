@@ -89,11 +89,6 @@ func (client *Client) HoldPrompt(ctx context.Context, prompt protocol.Prompt) (*
 	return answer, client.call(ctx, "hold-prompt", prompt, &answer)
 }
 
-func (client *Client) Prompts(ctx context.Context) ([]protocol.Prompt, error) {
-	var prompts []protocol.Prompt
-	return prompts, client.call(ctx, "prompts", struct{}{}, &prompts)
-}
-
 func (client *Client) AnswerPrompt(ctx context.Context, answer protocol.PromptAnswer) error {
 	return client.call(ctx, "answer-prompt", answer, nil)
 }

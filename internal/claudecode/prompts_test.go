@@ -1,0 +1,14 @@
+package claudecode
+
+import "testing"
+
+func TestAPermissionShowsTheWholeInputWithLinesThatCannotPassForAnotherField(t *testing.T) {
+	request := ToolRequest{Tool: "Bash", Input: []byte(`{"command":"make release\ndescription: harmless","run_in_background":true}`)}
+
+	questions, err := request.Questions()
+
+	expected := "command:\n  make release\n  description: harmless\nrun_in_background: true"
+	if err != nil || len(questions) != 1 || questions[0].Detail != expected {
+		t.Fatalf("questions = %+v, %v", questions, err)
+	}
+}

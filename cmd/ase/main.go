@@ -89,8 +89,6 @@ func run(arguments []string) (int, error) {
 		err = ase.send(ctx, rest)
 	case "inbox":
 		err = ase.inbox(ctx, rest)
-	case "prompts":
-		err = ase.prompts(ctx, rest)
 	case "answer":
 		err = ase.answer(ctx, rest)
 	case "reply":

@@ -2,18 +2,19 @@ package protocol
 
 import "testing"
 
-func TestAQuestionPromptIsAnsweredOnlyWithAnAnswerToEachQuestion(t *testing.T) {
-	prompt := Prompt{Tool: questionTool, Input: []byte(`{"questions":[{"question":"Which color?"},{"question":"Which size?"}]}`)}
+func TestAPromptIsAnsweredOnlyWithAnAnswerThatEachQuestionTakes(t *testing.T) {
+	prompt := Prompt{Questions: []Question{{Options: []Option{{Label: "Red"}, {Label: "Blue"}}}, {Options: []Option{{Label: "Small"}}, FreeText: true}}}
 	for name, test := range map[string]struct {
-		answers  map[string]string
+		answers  []string
 		accepted bool
 	}{
-		"every question":   {map[string]string{"Which color?": "Blue", "Which size?": "Small"}, true},
-		"one left out":     {map[string]string{"Which color?": "Blue"}, false},
-		"one not asked":    {map[string]string{"Which color?": "Blue", "Which size?": "Small", "Which shape?": "Round"}, false},
-		"only an approval": {nil, false},
+		"options":                      {[]string{"Blue", "Small"}, true},
+		"own words where they fit":     {[]string{"Blue", "As big as a desk"}, true},
+		"own words where they do not":  {[]string{"Green", "Small"}, false},
+		"a question without an answer": {[]string{"Blue"}, false},
+		"an empty answer":              {[]string{"Blue", ""}, false},
 	} {
-		if err := prompt.Check(PromptAnswer{Allow: true, Answers: test.answers}); (err == nil) != test.accepted {
+		if err := prompt.Check(test.answers); (err == nil) != test.accepted {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

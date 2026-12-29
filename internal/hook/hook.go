@@ -104,7 +104,12 @@ func (runner Runner) Run(ctx context.Context) error {
 }
 
 func (runner Runner) offerPrompt(ctx context.Context, event input) error {
-	prompt := protocol.Prompt{Session: event.SessionID, Tool: event.Tool, Input: event.ToolInput, OpenedAt: time.Now()}
+	request := claudecode.ToolRequest{Tool: event.Tool, Input: event.ToolInput}
+	questions, err := request.Questions()
+	if err != nil || len(questions) == 0 {
+		return err
+	}
+	prompt := protocol.Prompt{Session: event.SessionID, Questions: questions, OpenedAt: time.Now()}
 	answer, err := runner.Client.HoldPrompt(ctx, prompt)
 	for {
 		if _, lost := errors.AsType[client.ConnectionError](err); !lost || ctx.Err() != nil {
@@ -119,13 +124,9 @@ func (runner Runner) offerPrompt(ctx context.Context, event input) error {
 	if err != nil {
 		return err
 	}
-	decision := map[string]any{"behavior": "deny", "message": cmp.Or(answer.Reason, "The user refused this.")}
-	if answer.Allow {
-		approved, err := prompt.InputWith(*answer)
-		if err != nil {
-			return err
-		}
-		decision = map[string]any{"behavior": "allow", "updatedInput": approved}
+	decision, err := request.Decision(answer.Answers)
+	if err != nil {
+		return err
 	}
 	return json.NewEncoder(runner.Output).Encode(map[string]any{
 		"hookSpecificOutput": map[string]any{"hookEventName": event.Event, "decision": decision},

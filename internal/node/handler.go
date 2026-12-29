@@ -24,6 +24,7 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "sessions", func(context.Context, nothing) ([]protocol.Session, error) {
 		sessions := described(node.sessions())
 		node.transcripts.Describe(sessions, node.now())
+		node.attachPrompts(sessions)
 		return sessions, nil
 	})
 	handle(mux, "receive", func(ctx context.Context, request protocol.ReceiveRequest) ([]protocol.Message, error) {
@@ -60,7 +61,6 @@ func (node *Node) LocalHandler() http.Handler {
 		return nothing{}, node.setRelay(route.Relay)
 	})
 	handle(mux, "hold-prompt", node.holdPrompt)
-	handle(mux, "prompts", func(context.Context, nothing) ([]protocol.Prompt, error) { return node.openPrompts(), nil })
 	handle(mux, "answer-prompt", func(_ context.Context, answer protocol.PromptAnswer) (nothing, error) {
 		return nothing{}, node.answerPrompt(answer)
 	})

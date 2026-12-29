@@ -14,7 +14,7 @@ const usage = `ase lets agent sessions message each other by the work they are o
   ase reply <id> [message]    answer a message
   ase device                  list your paired devices, or pair another
 
-ase help <command> explains one of them. ase list, ase inbox and ase prompts print JSON for programs.
+ase help <command> explains one of them. ase list and ase inbox print JSON for programs.
 `
 
 var details = map[string]string{
@@ -70,26 +70,24 @@ For cloud sessions, which run on a new machine each time:
 	"list": `Usage: ase list
 
 Prints the sessions as JSON. ase who is the readable form. For the sessions on this device it includes the last reply,
-the usage limit, and the pull requests worked on. Paired devices do not get those.
+the usage limit, the pull requests worked on, and the prompt that ase answer answers. Paired devices do not get those.
 `,
 	"inbox": `Usage: ase inbox @<name>
 
 Prints a mailbox's messages of the last 7 days as JSON. While a program reads a mailbox at least once a minute, new
 sessions are told that they can write to it.
 `,
-	"prompts": `Usage: ase prompts
+	"answer": `Usage: ase answer <id> <answer>...
 
-Prints the prompts that Claude Code sessions on this device wait at, as JSON: the tool and its whole input. Those of
-background subagents are not there, because they can be answered only in the terminal.
-`,
-	"answer": `Usage: ase answer <id> --allow | --deny [reason] | --answers
+Answers what a session on this device waits for. ase list shows it as the session's "prompt": its id, and its questions
+with their options. Give one answer for each question, in order: the text of an option or, if the question takes free
+text, your own words. Separate several options with a comma. Without answers on the command line, a JSON list of them
+is read from standard input.
 
-Answers a prompt that ase prompts lists. Only you can do this: it is refused inside an agent
-session, and in a program that was started from one.
+A permission is given only by its exact option, such as "Allow once", and only for this one time. Any other text refuses
+it and tells the session why.
 
-  --allow     approve the command or the plan, this once
-  --deny      refuse it, and tell the session why
-  --answers   answer its questions, with a JSON object on standard input that has each question and its answer
+Only you can do this: it is refused inside an agent session, and in a program that was started from one.
 `,
 	"hook": `Usage: ase hook <claude|codex> [--wait]
 

@@ -41,7 +41,7 @@ func newProgram(t *testing.T, sessions ...protocol.Session) (program, *bytes.Buf
 }
 
 func TestEveryCommandHasHelp(t *testing.T) {
-	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "prompts", "answer", "hook", "node"} {
+	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "answer", "hook", "node"} {
 		text, err := helpFor(command)
 
 		if err != nil || !strings.HasPrefix(text, "Usage: ase "+command) {

@@ -85,16 +85,17 @@ func (node *Node) dropPrompt(held *heldPrompt) {
 	node.prompts = slices.DeleteFunc(node.prompts, func(other *heldPrompt) bool { return other == held })
 }
 
-func (node *Node) openPrompts() []protocol.Prompt {
+func (node *Node) attachPrompts(sessions []protocol.Session) {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
-	prompts := []protocol.Prompt{}
-	for _, held := range node.prompts {
-		if held.shown {
-			prompts = append(prompts, held.Prompt)
+	for index, session := range sessions {
+		sessions[index].Prompt = nil
+		for _, held := range node.prompts {
+			if held.shown && held.Session == session.ID && session.DeviceID == "" {
+				sessions[index].Prompt = &protocol.Prompt{ID: held.ID, Questions: held.Questions, OpenedAt: held.OpenedAt}
+			}
 		}
 	}
-	return prompts
 }
 
 func (node *Node) answerPrompt(answer protocol.PromptAnswer) error {
@@ -108,7 +109,7 @@ func (node *Node) answerPrompt(answer protocol.PromptAnswer) error {
 	if waiting, known := claudecode.Waiting(held.sessionFile, held.Session); known && !waiting {
 		return errPromptClosed
 	}
-	if err := held.Check(answer); err != nil {
+	if err := held.Check(answer.Answers); err != nil {
 		return err
 	}
 	held.answer <- &answer

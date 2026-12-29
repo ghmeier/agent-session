@@ -169,6 +169,7 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		Branch     string                 `json:"branch,omitempty"`
 		Status     protocol.Status        `json:"status"`
 		WaitingFor string                 `json:"waiting_for,omitempty"`
+		Prompt     *protocol.Prompt       `json:"prompt,omitempty"`
 		LastActive time.Time              `json:"last_active"`
 		LastReply  *protocol.Reply        `json:"last_reply,omitempty"`
 		UsageLimit *protocol.UsageLimit   `json:"usage_limit,omitempty"`
@@ -186,7 +187,7 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		}
 		output.Sessions = append(output.Sessions, listed{
 			ID: session.ID, Name: name, Agent: session.Agent, Directory: session.Directory, Repository: session.Repository, Branch: session.Branch,
-			Status: session.Status, WaitingFor: session.WaitingFor, LastActive: session.LastActive, LastReply: session.LastReply, UsageLimit: session.UsageLimit, Claims: session.Claims, WorksOn: session.WorksOn, Mentions: session.Mentions,
+			Status: session.Status, WaitingFor: session.WaitingFor, Prompt: session.Prompt, LastActive: session.LastActive, LastReply: session.LastReply, UsageLimit: session.UsageLimit, Claims: session.Claims, WorksOn: session.WorksOn, Mentions: session.Mentions,
 		})
 	}
 	return json.NewEncoder(ase.output).Encode(output)
