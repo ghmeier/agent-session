@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ghmeier/agent-session/internal/client"
@@ -146,6 +147,7 @@ func runHook(ctx context.Context, node *client.Client, arguments []string) (int,
 		return 1, errors.New("hook needs the agent, claude or codex")
 	}
 	runner := hook.Runner{Client: node, Agent: arguments[0], Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr}
+	runner.StartedByProgram = runner.Agent == "claude" && strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-")
 	if slices.Contains(arguments, "--wait") {
 		return runner.Wait(untilParentEnds(ctx))
 	}

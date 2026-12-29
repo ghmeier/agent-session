@@ -79,6 +79,9 @@ type Runner struct {
 	Input  io.Reader
 	Output io.Writer
 	Errors io.Writer
+
+	// StartedByProgram is set for claude -p and the Agent SDK. Such a run does not exit while an async hook still runs.
+	StartedByProgram bool
 }
 
 func (runner Runner) Run(ctx context.Context) error {
@@ -163,6 +166,9 @@ func (runner Runner) Wait(ctx context.Context) (int, error) {
 	}
 	if err := runner.register(ctx, event, protocol.StatusIdle); err != nil {
 		return 1, err
+	}
+	if runner.StartedByProgram {
+		return 0, nil
 	}
 	for {
 		messages, err := runner.Client.Receive(ctx, event.SessionID, true)
