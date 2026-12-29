@@ -14,6 +14,7 @@ import (
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/hook"
 	nodeserver "github.com/ghmeier/agent-session/internal/node"
+	"github.com/ghmeier/agent-session/internal/protocol"
 	"github.com/ghmeier/agent-session/internal/setup"
 )
 
@@ -84,13 +85,16 @@ func run(arguments []string) (int, error) {
 	case "who":
 		err = ase.who(ctx, rest)
 	case "list":
-		err = ase.list(ctx, rest)
+		err = ase.who(ctx, append([]string{"--json"}, rest...))
 	case "send":
 		err = ase.send(ctx, rest)
 	case "inbox":
 		err = ase.inbox(ctx, rest)
 	case "reply":
-		err = ase.reply(ctx, rest)
+		if len(rest) > 0 {
+			rest = append([]string{protocol.MessageAddress + rest[0]}, rest[1:]...)
+		}
+		err = ase.send(ctx, rest)
 	case "device":
 		err = ase.device(ctx, rest)
 	case "hook":

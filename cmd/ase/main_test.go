@@ -81,12 +81,28 @@ func TestAnAgentSessionCannotAnswerAQuestion(t *testing.T) {
 			consent := protocol.Option{Label: "Allow once"}
 			go ase.node.Ask(t.Context(), protocol.AskRequest{Session: firstID, Questions: []protocol.Question{{Options: []protocol.Option{consent}}}})
 
-			err := ase.reply(t.Context(), []string{openQuestion(t, ase).ID, consent.Label})
+			err := ase.send(t.Context(), []string{protocol.QuestionAddress + openQuestion(t, ase).ID, consent.Label})
 
 			if !errors.Is(err, errAnsweredByAgent) {
-				t.Errorf("reply returned %v", err)
+				t.Errorf("send returned %v", err)
 			}
 		})
+	}
+}
+
+func TestInboxShowsAQuestionWithCharactersThatWouldHideTextInIt(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session.json")
+	if err := os.WriteFile(file, []byte(`{"sessionId":"`+firstID+`","status":"waiting"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ase, output := newProgram(t, protocol.Session{ID: firstID, SessionFile: file})
+	go ase.node.Ask(t.Context(), protocol.AskRequest{Session: firstID, Questions: []protocol.Question{{Text: "Allow Bash?", Detail: "rm -r build\x1b[2K\rls"}}})
+	question := openQuestion(t, ase)
+
+	err := ase.inbox(t.Context(), nil)
+
+	if shown := output.String(); err != nil || !strings.Contains(shown, "rm -r build<U+001B>[2K<U+000D>ls") || !strings.Contains(shown, "ase send "+protocol.QuestionAddress+question.ID) {
+		t.Errorf("inbox printed %q, %v", shown, err)
 	}
 }
 

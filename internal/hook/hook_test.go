@@ -108,7 +108,7 @@ func TestAMessageArrivesInTheFormEachEventReads(t *testing.T) {
 			fixture.run("codex", event, "")
 
 			output := fixture.output.String()
-			if !strings.Contains(output, form) || !strings.Contains(output, text) || !strings.Contains(output, "ase reply ") {
+			if !strings.Contains(output, form) || !strings.Contains(output, text) || !strings.Contains(output, "ase send "+protocol.MessageAddress) {
 				t.Fatalf("output = %s", output)
 			}
 		})

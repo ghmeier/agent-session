@@ -305,7 +305,7 @@ func Render(messages []protocol.Message) string {
 	var rendered []string
 	for _, message := range messages {
 		text := strings.ReplaceAll(message.Text, "</message", "<\\/message")
-		answer := fmt.Sprintf("Answer with: ase reply %s \"<your answer>\"", message.ID)
+		answer := fmt.Sprintf("Answer with: ase send %s%s \"<your answer>\"", protocol.MessageAddress, message.ID)
 		if message.InReplyTo != "" {
 			answer = "This answers your message " + message.InReplyTo + ". Reply only if something is still open."
 		}

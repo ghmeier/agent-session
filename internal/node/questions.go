@@ -42,7 +42,7 @@ func (asked *askedQuestions) open() []protocol.Question {
 func (node *Node) ask(ctx context.Context, request protocol.AskRequest) ([]string, error) {
 	asked := &askedQuestions{AskRequest: request, answers: make([]string, len(request.Questions)), done: make(chan []string, 1)}
 	for index := range asked.Questions {
-		asked.Questions[index].ID = strings.ToLower(rand.Text()[:12])
+		asked.Questions[index].ID, asked.Questions[index].AskedAt = strings.ToLower(rand.Text()[:12]), request.AskedAt
 	}
 	node.mutex.Lock()
 	session := node.state.session(request.Session)
