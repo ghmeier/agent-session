@@ -42,7 +42,7 @@ func newProgram(t *testing.T, sessions ...protocol.Session) (program, *bytes.Buf
 }
 
 func TestEveryCommandHasHelp(t *testing.T) {
-	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "hook", "node"} {
+	for _, command := range []string{"setup", "who", "send", "device", "inbox", "hook", "node"} {
 		text, err := helpFor(command)
 
 		if err != nil || !strings.HasPrefix(text, "Usage: ase "+command) {
@@ -81,12 +81,51 @@ func TestAnAgentSessionCannotAnswerAQuestion(t *testing.T) {
 			consent := protocol.Option{Label: "Allow once"}
 			go ase.node.Ask(t.Context(), protocol.AskRequest{Session: firstID, Questions: []protocol.Question{{Options: []protocol.Option{consent}}}})
 
-			err := ase.reply(t.Context(), []string{openQuestion(t, ase).ID, consent.Label})
+			err := ase.send(t.Context(), []string{protocol.QuestionAddress + openQuestion(t, ase).ID, consent.Label})
 
 			if !errors.Is(err, errAnsweredByAgent) {
-				t.Errorf("reply returned %v", err)
+				t.Errorf("send returned %v", err)
 			}
 		})
+	}
+}
+
+func TestInboxShowsAQuestionWithCharactersThatWouldHideTextInIt(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session.json")
+	if err := os.WriteFile(file, []byte(`{"sessionId":"`+firstID+`","status":"waiting"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ase, output := newProgram(t, protocol.Session{ID: firstID, SessionFile: file})
+	go ase.node.Ask(t.Context(), protocol.AskRequest{Session: firstID, Questions: []protocol.Question{{Text: "Allow Bash?", Detail: "rm -r build\x1b[2K\rls"}}})
+	question := openQuestion(t, ase)
+
+	err := ase.inbox(t.Context(), nil)
+
+	if shown := output.String(); err != nil || !strings.Contains(shown, "rm -r build<U+001B>[2K<U+000D>ls") || !strings.Contains(shown, "ase send "+protocol.QuestionAddress+question.ID) {
+		t.Errorf("inbox printed %q, %v", shown, err)
+	}
+}
+
+func TestInboxPrintsAQuestionInTheFormThatProgramsRead(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session.json")
+	if err := os.WriteFile(file, []byte(`{"sessionId":"`+firstID+`","status":"waiting"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ase, output := newProgram(t, protocol.Session{ID: firstID, SessionFile: file})
+	go ase.node.Ask(t.Context(), protocol.AskRequest{Session: firstID, Questions: []protocol.Question{{
+		Text: "Which size?", Detail: "For the desk", Options: []protocol.Option{{Label: "Small", Description: "Fits"}}, Multiple: true, FreeText: true,
+	}}})
+	question := openQuestion(t, ase)
+
+	err := ase.inbox(t.Context(), []string{"--json"})
+
+	for _, field := range []string{
+		`"address":"question:` + question.ID + `"`, `"session":"` + firstID + `"`, `"text":"Which size?"`, `"detail":"For the desk"`,
+		`"options":[{"label":"Small","description":"Fits"}]`, `"multiple":true`, `"free_text":true`,
+	} {
+		if err != nil || !strings.Contains(output.String(), field) {
+			t.Errorf("inbox printed %s without %s, %v", output, field, err)
+		}
 	}
 }
 

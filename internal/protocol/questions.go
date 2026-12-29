@@ -7,15 +7,21 @@ import (
 	"time"
 )
 
-const LargestRequest = 1 << 20
+const (
+	LargestRequest = 1 << 20
+
+	MessageAddress  = "message:"
+	QuestionAddress = "question:"
+)
 
 type Question struct {
-	ID       string   `json:"id"`
-	Text     string   `json:"text"`
-	Detail   string   `json:"detail,omitempty"`
-	Options  []Option `json:"options"`
-	Multiple bool     `json:"multiple"`
-	FreeText bool     `json:"free_text"`
+	ID       string    `json:"id"`
+	Text     string    `json:"text"`
+	Detail   string    `json:"detail,omitempty"`
+	Options  []Option  `json:"options"`
+	Multiple bool      `json:"multiple"`
+	FreeText bool      `json:"free_text"`
+	AskedAt  time.Time `json:"asked_at,omitzero"`
 }
 
 type Option struct {

@@ -12,12 +12,6 @@ import (
 
 var errAnsweredByAgent = errors.New("only the user can answer this, and this runs inside an agent session")
 
-func asksQuestion(sessions []protocol.Session, id string) bool {
-	return slices.ContainsFunc(sessions, func(session protocol.Session) bool {
-		return slices.ContainsFunc(session.Questions, func(question protocol.Question) bool { return question.ID == id })
-	})
-}
-
 func refuseAgents(sessions []protocol.Session) error {
 	for _, variable := range []string{"CLAUDECODE", "CODEX_SESSION_ID", "CODEX_THREAD_ID"} {
 		if os.Getenv(variable) != "" {

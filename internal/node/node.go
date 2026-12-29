@@ -595,12 +595,16 @@ func (node *Node) inbox(mailbox string) []protocol.Message {
 
 func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error {
 	node.mutex.Lock()
-	index := slices.IndexFunc(node.state.Delivered, func(message protocol.Message) bool { return message.ID == reply.Message })
+	inMailboxes := slices.DeleteFunc(slices.Clone(node.state.Pending), func(message protocol.Message) bool {
+		return !protocol.IsMailbox(message.Target) || message.DeviceID != ""
+	})
+	readable := slices.Concat(node.state.Delivered, inMailboxes)
+	index := slices.IndexFunc(readable, func(message protocol.Message) bool { return message.ID == reply.Message })
 	if index < 0 {
 		node.mutex.Unlock()
-		return fmt.Errorf("no delivered message and no open question has the id %s", reply.Message)
+		return fmt.Errorf("no delivered message has the id %s", reply.Message)
 	}
-	original := node.state.Delivered[index]
+	original := readable[index]
 	node.mutex.Unlock()
 	if !node.canAnswer(original.From) {
 		return errNotPaired

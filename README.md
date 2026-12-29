@@ -31,13 +31,15 @@ Without Homebrew, download the archive for your machine from the
 | Command | What it does |
 | --- | --- |
 | `ase who` | Lists the sessions and mailboxes that you can send to. |
-| `ase send <work> [message]` | Sends to the session on that work. |
-| `ase reply <id> [message]` | Answers a message. |
+| `ase inbox` | Lists what your sessions wait for you to answer, such as a permission or a question. |
+| `ase send <to> [message]` | Sends to the session on that work, or answers a message or a question. |
 | `ase device` | Lists your paired devices. |
 
-`<work>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), an
-[agent-plan](https://github.com/ghmeier/agent-plan) document (its file, or a word of its file name), or a session id from
-`ase who`. If several sessions match, the one that last edited files on the branch comes first, then one
+`<to>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), an
+[agent-plan](https://github.com/ghmeier/agent-plan) document (its file, or a word of its file name), a session id from
+`ase who`, or the `message:<id>` or `question:<id>` that you answer. `ase` refuses to
+answer a question from inside an agent session, so that you decide. That does not stop an agent that you let run any
+command without asking. If several sessions match, the one that last edited files on the branch comes first, then one
 whose directory is on it. A message left off the command line is read from
 standard input. `ase help <command>` has the rest.
 
@@ -49,9 +51,9 @@ A program that looks after your work, such as [`opr`](https://github.com/ghmeier
 
 | Command | What it does |
 | --- | --- |
-| `ase list` | Prints the sessions as JSON. |
-| `ase send --from @<name> <work>` | Sends as the program, so that answers arrive in its mailbox. |
-| `ase reply <id> [answer]` | Answers a question that a session on this device waits with, such as a permission. `ase list` shows them as the session's `questions`. Agent sessions cannot answer them. |
+| `ase who --json` | Prints the sessions and mailboxes as JSON. |
+| `ase inbox --json` | Prints the open questions as JSON. |
+| `ase send --from @<name> <to>` | Sends as the program, so that answers arrive in its mailbox. |
 | `ase inbox @<name>` | Prints the mailbox's messages of the last 7 days as JSON. |
 | `ase send @<name> [message]` | Writes to a mailbox. `@<name>@<device>` is one on a paired device. |
 
@@ -65,7 +67,7 @@ ase device invite          # on one device; prints a code that works once, withi
 ase device join <code>     # on the other
 ```
 
-`ase who`, `send`, and `reply` then cover both. A paired device can see your sessions' name, agent, repository, branch,
+`ase who` and `ase send` then cover both. A paired device can see your sessions' name, agent, repository, branch,
 status, the kind of prompt they wait at, last reply, the branches they edited files on, and the pull requests and plans they named, and can message them. To unpair, run `ase device remove <name>` on both.
 
 Devices that are paired with the same device also reach each other through it, while it is awake. They see and message
@@ -96,7 +98,7 @@ Traffic between devices is encrypted, and the relay cannot read it.
 ### Cloud sessions
 
 Each fresh cloud machine gets its own device key and a 24-hour proof. It can start while all your hubs are asleep.
-It tries each hub every minute until connected, then uses the usual `ase who`, `send`, and `reply` commands.
+It tries each hub every minute until connected, then uses the usual `ase who` and `ase send` commands.
 
 #### Configure your personal devices once
 

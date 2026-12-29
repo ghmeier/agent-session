@@ -794,6 +794,20 @@ func TestAMailboxKeepsTheAnswersToItsMessages(t *testing.T) {
 	}
 }
 
+func TestAProgramAnswersAMessageInItsMailbox(t *testing.T) {
+	const mailbox = "@opr"
+	node := connect(t, newNode(t, "laptop").LocalHandler())
+	register(t, node, "worker", "issue-12")
+	send(t, node, protocol.Message{Target: mailbox, From: protocol.Sender{Session: "worker"}, Text: "May I rebase?"})
+	question := inbox(t, node, mailbox)[0]
+
+	err := node.Reply(t.Context(), protocol.ReplyRequest{Message: question.ID, From: protocol.Sender{Mailbox: mailbox}, Text: "Yes."})
+
+	if answers := receive(t, node, "worker"); err != nil || len(answers) != 1 || answers[0].InReplyTo != question.ID {
+		t.Fatalf("%v, answers = %+v", err, answers)
+	}
+}
+
 func TestAnOlderNodeMakesWayForTheOneOfANewerCommand(t *testing.T) {
 	older, newer := newNode(t, "laptop"), newNode(t, "laptop")
 	built := time.Now()

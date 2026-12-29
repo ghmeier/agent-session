@@ -10,11 +10,11 @@ const usage = `ase lets agent sessions message each other by the work they are o
 
   ase setup                   set up Claude Code and Codex, or see what is missing with --check
   ase who                     list the sessions and mailboxes that you can send to
-  ase send <work> [message]   send to the session on a branch, ticket key, pull request, or plan
-  ase reply <id> [message]    answer a message
+  ase inbox                   list what your sessions wait for you to answer
+  ase send <to> [message]     send to the session on a branch, ticket key, pull request, or plan, or answer a message
   ase device                  list your paired devices, or pair another
 
-ase help <command> explains one of them. ase list and ase inbox print JSON for programs.
+ase help <command> explains one of them. For programs, ase who and ase inbox print JSON with --json.
 `
 
 var details = map[string]string{
@@ -26,38 +26,36 @@ without your permission. Running it again changes only what is missing.
   --yes     agree to those permissions without being asked, for scripts
   --check   change nothing, and exit with 1 if something is missing
 `,
-	"who": `Usage: ase who
+	"who": `Usage: ase who [--json]
 
 Lists the sessions on this device and on paired ones, the most recently active first. WORK shows the branch where a
 session last edited files, if it is another one than BRANCH, and the latest pull request and plan that it named. You can
 send to any of those, to its branch, or to its session id.
-`,
-	"send": `Usage: ase send <work> [message]
 
-<work> is one of:
+  --json   print the sessions and mailboxes for a program. For the sessions on this device it includes the last reply, the
+           usage limit, and the pull requests worked on. Paired devices do not get those.
+`,
+	"send": `Usage: ase send <to> [message]
+
+<to> is one of:
   a branch, or a ticket key in its name    issue-12
   a pull request                           acme/storefront#12, or its address
   an agent-plan document                   its file, or a word of its file name
   a session id from ase who                6a81c76c
   a program's mailbox                      @opr, or @opr@<device>
+  a message, to answer it                  message:<id>, which is printed with each message a session receives
+  a question, to answer it                 question:<id>, from ase inbox
 
-If several sessions match, one on the branch comes first. If none does, the message waits up to 7 days for one.
+If several sessions are on the work, one on the branch comes first. If none does, the message waits up to 7 days for one.
 A message that is not on the command line is read from standard input.
 
-  --from @<name>   before <work>: send as a program, which reads the answers with ase inbox @<name>
-`,
-	"reply": `Usage: ase reply <id> [message]
+Answer a question with the text of an option, or of several with a comma between them if it takes several, or in your own
+words if it takes free text. A permission is given only by its exact option, such as "Allow once", and only for this one
+time. Any other text refuses it and tells the session why. Answering a question is refused inside an agent session, and
+in a program that was started from one, so that you decide. That does not stop an agent that you let run any command
+without asking.
 
-Answers the message with that id, which is printed with each message a session receives.
-A message that is not on the command line is read from standard input.
-
-It also answers a question that a session on this device waits with, such as a permission. ase list shows each session's
-open "questions" with their ids and options. Answer with the text of an option, or of several with a comma between them
-if the question takes several, or in your own words if it takes free text.
-
-A permission is given only by its exact option, such as "Allow once", and only for this one time. Any other text refuses
-it and tells the session why. Only you can answer a question: it is refused inside an agent session, and in a program
-that was started from one.
+  --from @<name>   before <to>: send as a program, which reads the answers with ase inbox @<name>
 `,
 	"device": `Usage: ase device [command]
 
@@ -75,15 +73,15 @@ For cloud sessions, which run on a new machine each time:
   revoke <env>                    revoke the environment and its devices on this hub and sync to others
   events                          list recent membership changes
 `,
-	"list": `Usage: ase list
+	"inbox": `Usage: ase inbox [@<name>] [--json]
 
-Prints the sessions as JSON. ase who is the readable form. For the sessions on this device it includes the last reply,
-the usage limit, the pull requests worked on, and the open questions. Paired devices do not get those.
-`,
-	"inbox": `Usage: ase inbox @<name>
+Lists what the sessions on this device wait for you to answer: permissions, plans and questions, each with the command
+that answers it. Those of background subagents are not there, because they can be answered only in the terminal.
 
-Prints a mailbox's messages of the last 7 days as JSON. While a program reads a mailbox at least once a minute, new
-sessions are told that they can write to it.
+With @<name>, prints that program's messages of the last 7 days, always as JSON. While a program reads its mailbox at
+least once a minute, new sessions are told that they can write to it.
+
+  --json   print the questions in the same form as a program's messages
 `,
 	"hook": `Usage: ase hook <claude|codex> [--wait]
 

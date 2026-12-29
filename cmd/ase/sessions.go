@@ -38,7 +38,8 @@ func (ase program) sortedSessions(ctx context.Context) ([]protocol.Session, erro
 }
 
 func (ase program) who(ctx context.Context, arguments []string) error {
-	if err := withoutArguments("who", arguments); err != nil {
+	options, err := optionsOf("who", arguments, "--json")
+	if err != nil {
 		return err
 	}
 	sessions, err := ase.sortedSessions(ctx)
@@ -48,6 +49,9 @@ func (ase program) who(ctx context.Context, arguments []string) error {
 	mailboxes, err := ase.node.Mailboxes(ctx)
 	if err != nil {
 		return err
+	}
+	if options["--json"] {
+		return ase.printJSON(sessions, mailboxes)
 	}
 	if len(sessions) == 0 {
 		fmt.Fprintln(ase.output, "No sessions are running with the plugin. ase setup --check shows whether it is installed;\na session that was open before that has to be restarted.")
@@ -152,14 +156,7 @@ func latestWork(session protocol.Session) string {
 	return strings.Join(work, ", ")
 }
 
-func (ase program) list(ctx context.Context, arguments []string) error {
-	if err := withoutArguments("list", arguments); err != nil {
-		return err
-	}
-	sessions, err := ase.sortedSessions(ctx)
-	if err != nil {
-		return err
-	}
+func (ase program) printJSON(sessions []protocol.Session, mailboxes []string) error {
 	type listed struct {
 		ID         string                 `json:"id"`
 		Name       string                 `json:"name"`
@@ -169,7 +166,6 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		Branch     string                 `json:"branch,omitempty"`
 		Status     protocol.Status        `json:"status"`
 		WaitingFor string                 `json:"waiting_for,omitempty"`
-		Questions  []protocol.Question    `json:"questions,omitempty"`
 		LastActive time.Time              `json:"last_active"`
 		LastReply  *protocol.Reply        `json:"last_reply,omitempty"`
 		UsageLimit *protocol.UsageLimit   `json:"usage_limit,omitempty"`
@@ -178,8 +174,9 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		protocol.Mentions
 	}
 	output := struct {
-		Sessions []listed `json:"sessions"`
-	}{Sessions: []listed{}}
+		Sessions  []listed `json:"sessions"`
+		Mailboxes []string `json:"mailboxes"`
+	}{Sessions: []listed{}, Mailboxes: mailboxes}
 	for _, session := range sessions {
 		name := cmp.Or(session.Name, describe(session))
 		if session.DeviceID != "" {
@@ -187,21 +184,10 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		}
 		output.Sessions = append(output.Sessions, listed{
 			ID: session.ID, Name: name, Agent: session.Agent, Directory: session.Directory, Repository: session.Repository, Branch: session.Branch,
-			Status: session.Status, WaitingFor: session.WaitingFor, Questions: session.Questions, LastActive: session.LastActive, LastReply: session.LastReply, UsageLimit: session.UsageLimit, Claims: session.Claims, WorksOn: session.WorksOn, Mentions: session.Mentions,
+			Status: session.Status, WaitingFor: session.WaitingFor, LastActive: session.LastActive, LastReply: session.LastReply, UsageLimit: session.UsageLimit, Claims: session.Claims, WorksOn: session.WorksOn, Mentions: session.Mentions,
 		})
 	}
 	return json.NewEncoder(ase.output).Encode(output)
-}
-
-func (ase program) inbox(ctx context.Context, arguments []string) error {
-	if len(arguments) != 1 || !protocol.IsMailbox(arguments[0]) {
-		return misused("inbox", "inbox needs one mailbox, such as @opr")
-	}
-	messages, err := ase.node.Inbox(ctx, arguments[0])
-	if err != nil {
-		return err
-	}
-	return json.NewEncoder(ase.output).Encode(map[string]any{"messages": messages})
 }
 
 func (ase program) send(ctx context.Context, arguments []string) error {
@@ -213,7 +199,7 @@ func (ase program) send(ctx context.Context, arguments []string) error {
 		mailbox, arguments = arguments[1], arguments[2:]
 	}
 	if len(arguments) == 0 {
-		return misused("send", "send needs the work or the session to send to")
+		return misused("send", "send needs an address, such as a branch or a session id")
 	}
 	if strings.HasPrefix(arguments[0], "-") {
 		return misused("send", fmt.Sprintf("send has no option %q", arguments[0]))
@@ -226,6 +212,19 @@ func (ase program) send(ctx context.Context, arguments []string) error {
 	if err != nil {
 		return err
 	}
+	from := sender(sessions)
+	if mailbox != "" {
+		from = protocol.Sender{Mailbox: mailbox, Description: mailbox + ", a program the user runs"}
+	}
+	if question, isQuestion := strings.CutPrefix(arguments[0], protocol.QuestionAddress); isQuestion {
+		if err := refuseAgents(sessions); err != nil {
+			return err
+		}
+		return ase.answered(ase.node.Answer(ctx, protocol.AnswerRequest{Question: question, Text: text}))
+	}
+	if message, isMessage := strings.CutPrefix(arguments[0], protocol.MessageAddress); isMessage {
+		return ase.answered(ase.node.Reply(ctx, protocol.ReplyRequest{Message: message, From: from, Text: text}))
+	}
 	target, err := fullSessionID(arguments[0], sessions)
 	if err != nil {
 		return err
@@ -233,10 +232,6 @@ func (ase program) send(ctx context.Context, arguments []string) error {
 	directory, err := os.Getwd()
 	if err != nil {
 		return err
-	}
-	from := sender(sessions)
-	if mailbox != "" {
-		from = protocol.Sender{Mailbox: mailbox, Description: mailbox + ", a program the user runs"}
 	}
 	result, err := ase.node.Send(ctx, protocol.Message{
 		Target: target, Repository: checkout.At(directory).Repository, From: from, Text: text,
@@ -302,33 +297,11 @@ func whenRead(recipient protocol.Session) string {
 	return "It is idle, and wakes up to read the message."
 }
 
-func (ase program) reply(ctx context.Context, arguments []string) error {
-	if len(arguments) == 0 {
-		return misused("reply", "reply needs the id of the message or the question it answers")
+func (ase program) answered(err error) error {
+	if err == nil {
+		fmt.Fprintln(ase.output, "Answered.")
 	}
-	if strings.HasPrefix(arguments[0], "-") {
-		return misused("reply", fmt.Sprintf("reply has no option %q", arguments[0]))
-	}
-	text, err := ase.messageText(arguments[1:])
-	if err != nil {
-		return err
-	}
-	sessions, err := ase.node.Sessions(ctx)
-	if err != nil {
-		return err
-	}
-	if asksQuestion(sessions, arguments[0]) {
-		if err = refuseAgents(sessions); err == nil {
-			err = ase.node.Answer(ctx, protocol.AnswerRequest{Question: arguments[0], Text: text})
-		}
-	} else {
-		err = ase.node.Reply(ctx, protocol.ReplyRequest{Message: arguments[0], From: sender(sessions), Text: text})
-	}
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(ase.output, "Answered.")
-	return nil
+	return err
 }
 
 func currentSession(sessions []protocol.Session) (current protocol.Session, found bool, err error) {

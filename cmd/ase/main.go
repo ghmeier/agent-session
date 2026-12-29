@@ -83,14 +83,10 @@ func run(arguments []string) (int, error) {
 	switch command {
 	case "who":
 		err = ase.who(ctx, rest)
-	case "list":
-		err = ase.list(ctx, rest)
 	case "send":
 		err = ase.send(ctx, rest)
 	case "inbox":
 		err = ase.inbox(ctx, rest)
-	case "reply":
-		err = ase.reply(ctx, rest)
 	case "device":
 		err = ase.device(ctx, rest)
 	case "hook":
