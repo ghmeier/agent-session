@@ -9,6 +9,8 @@ import (
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
 
+// Claude Code does not document this file. Its status tells apart what the hooks cannot: a session whose turn ended while
+// a subagent or a shell command still runs.
 type sessionFile struct {
 	SessionID  string `json:"sessionId"`
 	Name       string `json:"name"`
@@ -16,8 +18,6 @@ type sessionFile struct {
 	WaitingFor string `json:"waitingFor"`
 }
 
-// Claude Code does not document this file. Its status tells apart what the hooks cannot: a session whose turn ended while
-// a subagent or a shell command still runs.
 func SessionFile(processID int) string {
 	directory := os.Getenv("CLAUDE_CONFIG_DIR")
 	if directory == "" {
