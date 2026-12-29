@@ -84,6 +84,15 @@ func (client *Client) Reply(ctx context.Context, reply protocol.ReplyRequest) er
 	return client.call(ctx, "reply", reply, nil)
 }
 
+func (client *Client) Ask(ctx context.Context, request protocol.AskRequest) ([]string, error) {
+	var answers []string
+	return answers, client.call(ctx, "ask", request, &answers)
+}
+
+func (client *Client) Answer(ctx context.Context, answer protocol.AnswerRequest) error {
+	return client.call(ctx, "answer", answer, nil)
+}
+
 func (client *Client) Greet(ctx context.Context, greeting protocol.Greeting) (protocol.DeviceStatus, error) {
 	var status protocol.DeviceStatus
 	return status, client.call(ctx, "greet", greeting, &status)

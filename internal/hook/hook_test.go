@@ -15,8 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ghmeier/agent-session/internal/claudecode"
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/node"
+	"github.com/ghmeier/agent-session/internal/process"
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
 
@@ -216,6 +218,150 @@ func TestWaitDoesNotHoldUpTheEndOfARunThatAProgramStarted(t *testing.T) {
 
 	if err != nil || code != 0 || ctx.Err() != nil {
 		t.Fatalf("code = %d, %v, waited until the test gave up: %v", code, err, ctx.Err() != nil)
+	}
+}
+
+type offeredPrompt struct {
+	*fixture
+	sessionFile string
+	ended       chan error
+}
+
+func (fixture *fixture) offerPrompt(tool, toolInput string) offeredPrompt {
+	fixture.Helper()
+	fixture.Setenv("CLAUDE_CONFIG_DIR", fixture.TempDir())
+	table, err := process.Running()
+	if err != nil {
+		fixture.Fatal(err)
+	}
+	offered := offeredPrompt{fixture: fixture, sessionFile: claudecode.SessionFile(table.Agent().ID), ended: make(chan error, 1)}
+	if err := os.MkdirAll(filepath.Dir(offered.sessionFile), 0o700); err != nil {
+		fixture.Fatal(err)
+	}
+	offered.showStatus("waiting")
+	runner := fixture.runner("claude", "PermissionRequest", fmt.Sprintf(`,"tool_name":%q,"tool_input":%s`, tool, toolInput))
+	runner.InTerminal = true
+	go func() { offered.ended <- runner.Run(fixture.Context()) }()
+	return offered
+}
+
+func (offered offeredPrompt) showStatus(status string) {
+	offered.Helper()
+	if err := os.WriteFile(offered.sessionFile, fmt.Appendf(nil, `{"sessionId":"one","status":%q}`, status), 0o600); err != nil {
+		offered.Fatal(err)
+	}
+}
+
+func (offered offeredPrompt) open() []protocol.Question {
+	offered.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		sessions, err := offered.client.Sessions(offered.Context())
+		if err != nil {
+			offered.Fatal(err)
+		}
+		if len(sessions) == 1 && len(sessions[0].Questions) > 0 {
+			return sessions[0].Questions
+		}
+	}
+	offered.Fatal("the prompt was not offered")
+	return nil
+}
+
+func (offered offeredPrompt) waitUntilEnded() {
+	offered.Helper()
+	select {
+	case err := <-offered.ended:
+		if err != nil {
+			offered.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		offered.Fatal("the hook still holds the prompt")
+	}
+}
+
+func TestAnswersFromOutsideDecideThePromptOfTheSession(t *testing.T) {
+	const (
+		command   = `{"command":"make release"}`
+		plan      = `{"plan":"Ship it"}`
+		questions = `{"questions":[{"question":"Which color?","options":[{"label":"Blue"}]},{"question":"Which size?"}]}`
+	)
+	for name, test := range map[string]struct {
+		tool, input string
+		answers     []string
+		decision    string
+	}{
+		"allowed":     {"Bash", command, []string{"Allow once"}, `{"behavior":"allow","updatedInput":` + command + `}`},
+		"refused":     {"Bash", command, []string{"Refuse"}, `{"behavior":"deny","message":"The user refused this."}`},
+		"other words": {"Bash", command, []string{"Yes"}, `{"behavior":"deny","message":"Yes"}`},
+		"approved":    {"ExitPlanMode", plan, []string{"Approve"}, `{"behavior":"allow","updatedInput":` + plan + `}`},
+		"answered": {"AskUserQuestion", questions, []string{"Blue", "As big as a desk"},
+			`{"behavior":"allow","updatedInput":{"answers":{"Which color?":"Blue","Which size?":"As big as a desk"},` + questions[1:] + `}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			offered := newFixture(t).offerPrompt(test.tool, test.input)
+
+			for index, question := range slices.Backward(offered.open()) {
+				if err := offered.client.Answer(t.Context(), protocol.AnswerRequest{Question: question.ID, Text: test.answers[index]}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			offered.waitUntilEnded()
+			if !strings.Contains(offered.output.String(), `"decision":`+test.decision) {
+				t.Fatalf("output = %s", offered.output.String())
+			}
+		})
+	}
+}
+
+func TestAPromptStaysOpenWhenAnotherToolFinishes(t *testing.T) {
+	offered := newFixture(t).offerPrompt("Bash", `{"command":"make release"}`)
+	questions := offered.open()
+
+	offered.run("claude", "PostToolUse", "")
+
+	if err := offered.client.Answer(t.Context(), protocol.AnswerRequest{Question: questions[0].ID, Text: "Allow once"}); err != nil {
+		t.Error(err)
+	}
+	offered.waitUntilEnded()
+}
+
+func TestThePromptOfAnEndedSessionIsNoLongerOffered(t *testing.T) {
+	offered := newFixture(t).offerPrompt("Bash", `{"command":"make release"}`)
+	offered.open()
+
+	if err := offered.client.End(t.Context(), "one"); err != nil {
+		t.Fatal(err)
+	}
+
+	offered.waitUntilEnded()
+}
+
+func TestTheDialogOfASubagentIsNotHeldBack(t *testing.T) {
+	fixture := newFixture(t)
+	runner := fixture.runner("claude", "PermissionRequest", `,"agent_id":"helper","tool_name":"Bash","tool_input":{}`)
+	runner.InTerminal = true
+	started := time.Now()
+
+	err := runner.Run(t.Context())
+
+	if held := time.Since(started); err != nil || held > 2*time.Second {
+		t.Errorf("held for %s, %v", held, err)
+	}
+}
+
+func TestAPromptAnsweredInTheTerminalCannotBeAnsweredFromOutside(t *testing.T) {
+	offered := newFixture(t).offerPrompt("Bash", `{"command":"make release"}`)
+	questions := offered.open()
+
+	offered.showStatus("busy")
+	offered.waitUntilEnded()
+
+	if err := offered.client.Answer(t.Context(), protocol.AnswerRequest{Question: questions[0].ID, Text: "Allow once"}); err == nil {
+		t.Error("a closed prompt was answered")
+	}
+	if offered.output.Len() > 0 {
+		t.Errorf("output = %s", offered.output.String())
 	}
 }
 

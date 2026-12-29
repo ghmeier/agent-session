@@ -77,6 +77,7 @@ type Node struct {
 	waiters     map[string]int
 	changed     chan struct{}
 	transcripts transcript.Reader
+	asked       []*askedQuestions
 }
 
 func New(device, directory string) (*Node, error) {
@@ -155,6 +156,9 @@ func (node *Node) register(session protocol.Session) error {
 	}
 	return node.change(func(state *state) error {
 		session.Device, session.LastActive = node.device, node.now()
+		if session.Status == protocol.StatusIdle {
+			node.withdrawQuestions(session.ID)
+		}
 		if known := state.session(session.ID); known != nil {
 			session.LastReply, session.Claims = known.LastReply, known.Claims
 			session.TranscriptFile = cmp.Or(session.TranscriptFile, known.TranscriptFile)
@@ -194,6 +198,7 @@ func (node *Node) end(id string) error {
 	return node.change(func(state *state) error {
 		state.Sessions = slices.DeleteFunc(state.Sessions, func(session protocol.Session) bool { return session.ID == id })
 		delete(node.told, id)
+		node.withdrawQuestions(id)
 		return nil
 	})
 }
@@ -593,7 +598,7 @@ func (node *Node) reply(ctx context.Context, reply protocol.ReplyRequest) error 
 	index := slices.IndexFunc(node.state.Delivered, func(message protocol.Message) bool { return message.ID == reply.Message })
 	if index < 0 {
 		node.mutex.Unlock()
-		return fmt.Errorf("no delivered message has the id %s", reply.Message)
+		return fmt.Errorf("no delivered message and no open question has the id %s", reply.Message)
 	}
 	original := node.state.Delivered[index]
 	node.mutex.Unlock()

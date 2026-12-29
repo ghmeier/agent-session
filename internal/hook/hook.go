@@ -24,7 +24,10 @@ import (
 // Claude Code wakes an idle session when an asyncRewake hook exits with this code, and shows it standard error.
 const wakeExitCode = 2
 
-const reconnectDelay = time.Second
+const (
+	reconnectDelay = time.Second
+	timeLimit      = 15 * time.Second
+)
 
 const introduction = "Other agent sessions on the user's devices can message this one, and you can message them. " +
 	"`ase who` lists them. `ase send <branch, ticket key, pull request, plan, or session id> \"<message>\"` " +
@@ -82,6 +85,8 @@ type Runner struct {
 
 	// StartedByProgram is set for claude -p and the Agent SDK. Such a run does not exit while an async hook still runs.
 	StartedByProgram bool
+	// InTerminal is set for Claude Code in a terminal, which shows a prompt while its hook still runs.
+	InTerminal bool
 }
 
 func (runner Runner) Run(ctx context.Context) error {
@@ -89,6 +94,51 @@ func (runner Runner) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := runner.handle(ctx, event); err != nil {
+		return err
+	}
+	if event.Event == "PermissionRequest" && runner.InTerminal && event.Subagent == "" {
+		return runner.askOutside(ctx, event)
+	}
+	return nil
+}
+
+func (runner Runner) askOutside(ctx context.Context, event input) error {
+	tool := claudecode.ToolRequest{Tool: event.Tool, Input: event.ToolInput}
+	questions, err := tool.Questions()
+	if err != nil || len(questions) == 0 {
+		return err
+	}
+	request := protocol.AskRequest{Session: event.SessionID, Questions: questions, AskedAt: time.Now()}
+	if content, err := json.Marshal(request); err != nil || len(content) > protocol.LargestRequest {
+		return err
+	}
+	answers, err := runner.Client.Ask(ctx, request)
+	for {
+		if _, lost := errors.AsType[client.ConnectionError](err); !lost || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(reconnectDelay)
+		answers, err = runner.Client.Ask(ctx, request)
+	}
+	if ctx.Err() != nil || err == nil && answers == nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	decision, err := tool.Decision(answers)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(runner.Output).Encode(map[string]any{
+		"hookSpecificOutput": map[string]any{"hookEventName": event.Event, "decision": decision},
+	})
+}
+
+func (runner Runner) handle(ctx context.Context, event input) error {
+	ctx, cancel := context.WithTimeout(ctx, timeLimit)
+	defer cancel()
 	switch event.Event {
 	case "SessionStart":
 		status := protocol.StatusIdle

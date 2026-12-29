@@ -24,6 +24,7 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "sessions", func(context.Context, nothing) ([]protocol.Session, error) {
 		sessions := described(node.sessions())
 		node.transcripts.Describe(sessions, node.now())
+		node.attachQuestions(sessions)
 		return sessions, nil
 	})
 	handle(mux, "receive", func(ctx context.Context, request protocol.ReceiveRequest) ([]protocol.Message, error) {
@@ -59,6 +60,10 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "relay", func(_ context.Context, route protocol.Route) (nothing, error) {
 		return nothing{}, node.setRelay(route.Relay)
 	})
+	handle(mux, "ask", node.ask)
+	handle(mux, "answer", func(_ context.Context, answer protocol.AnswerRequest) (nothing, error) {
+		return nothing{}, node.answer(answer)
+	})
 	handle(mux, "send", node.send)
 	handle(mux, "reply", func(ctx context.Context, reply protocol.ReplyRequest) (nothing, error) {
 		return nothing{}, node.reply(ctx, reply)
@@ -86,7 +91,7 @@ func (node *Node) PeerHandler(id string) http.Handler {
 func handle[Request, Answer any](mux *http.ServeMux, name string, answer func(context.Context, Request) (Answer, error)) {
 	mux.HandleFunc("POST /"+name, func(writer http.ResponseWriter, request *http.Request) {
 		var body Request
-		if err := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 1<<20)).Decode(&body); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(writer, request.Body, protocol.LargestRequest)).Decode(&body); err != nil {
 			http.Error(writer, "reading the request: "+err.Error(), http.StatusBadRequest)
 			return
 		}

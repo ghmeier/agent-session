@@ -19,8 +19,6 @@ import (
 
 var version string
 
-const hookTimeout = 15 * time.Second
-
 type program struct {
 	node   *client.Client
 	input  io.Reader
@@ -147,13 +145,12 @@ func runHook(ctx context.Context, node *client.Client, arguments []string) (int,
 		return 1, errors.New("hook needs the agent, claude or codex")
 	}
 	runner := hook.Runner{Client: node, Agent: arguments[0], Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr}
+	runner.InTerminal = runner.Agent == "claude" && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == "cli"
 	runner.StartedByProgram = runner.Agent == "claude" && strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-")
 	if slices.Contains(arguments, "--wait") {
 		return runner.Wait(untilParentEnds(ctx))
 	}
-	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
-	defer cancel()
-	if err := runner.Run(ctx); err != nil {
+	if err := runner.Run(untilParentEnds(ctx)); err != nil {
 		return 1, err
 	}
 	return 0, nil

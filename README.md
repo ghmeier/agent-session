@@ -51,6 +51,7 @@ A program that looks after your work, such as [`opr`](https://github.com/ghmeier
 | --- | --- |
 | `ase list` | Prints the sessions as JSON. |
 | `ase send --from @<name> <work>` | Sends as the program, so that answers arrive in its mailbox. |
+| `ase reply <id> [answer]` | Answers a question that a session on this device waits with, such as a permission. `ase list` shows them as the session's `questions`. Agent sessions cannot answer them. |
 | `ase inbox @<name>` | Prints the mailbox's messages of the last 7 days as JSON. |
 | `ase send @<name> [message]` | Writes to a mailbox. `@<name>@<device>` is one on a paired device. |
 
