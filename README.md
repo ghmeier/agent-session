@@ -19,8 +19,8 @@ ase setup
 ```
 
 `ase setup` installs the plugin in Claude Code and Codex, whichever you have, and asks whether each may run `ase` without
-your permission. Codex needs that, because its sandbox blocks `ase` otherwise. Then start a new session. Codex asks you to
-review the plugin's hooks first.
+your permission. Codex needs that, because its sandbox blocks `ase` otherwise. Then start a new session. Codex skips
+the plugin's hooks until you approve them with `/hooks`. Codex 0.180.0 loads them; 0.160.1 does not.
 
 Without Homebrew, download the archive for your machine from the
 [releases](https://github.com/ghmeier/agent-session/releases) and put `ase` and `ase-link` on your `PATH` before you run

@@ -30,8 +30,7 @@ func At(directory string) Checkout {
 
 var usualDefaultBranches = []string{"main", "master"}
 
-func WorkBranchOf(file string) (Checkout, bool) {
-	directory := filepath.Dir(file)
+func WorkAt(directory string) (Checkout, bool) {
 	found := At(directory)
 	if found.Branch == "" || filepath.Base(found.Root) == plansDirectory {
 		return Checkout{}, false
