@@ -7,8 +7,7 @@ updated: 2026-12-29
 ---
 # Accurate session status, and answering blocked sessions
 
-The user approved this on 2026-12-29 and asked for as much session reading as possible in `ase`. The parts marked
-**proposed** came from that request and wait for the user. The evidence is in [[research/sessions/listing-and-blocked-sessions.md]].
+The user approved this on 2026-12-29, with as much session reading as possible in `ase`. The evidence is in [[research/sessions/listing-and-blocked-sessions.md]].
 
 ## Goal
 
@@ -29,7 +28,7 @@ status, and kind of waiting from there: `busy` and `shell` become `busy`, and `w
 decides delivery stays as it is. If the file is missing or looks different, the hooks' status is used, as today. The file is
 undocumented, so a test runs against the real program's format.
 
-**What moves to `ase` (proposed).** Both programs now read pull requests, plans, and last replies, each in its own way.
+**What moves to `ase`.** Both programs now read pull requests, plans, and last replies, each in its own way.
 `ase list` becomes the one source:
 
 | Read by `ase` | Stays in `opr` |
@@ -40,7 +39,7 @@ undocumented, so a test runs against the real program's format.
 | pull requests it opened or pushed to, apart from those it only mentioned | starting sessions, and not starting one twice |
 | the same for Codex, from its session files | |
 
-**Claimed branches (proposed).** A session has one branch today, that of its directory, so a session that works through
+**Claimed branches.** A session has one branch today, that of its directory, so a session that works through
 worktrees shows `main`. `ase` would also keep the branches where the session or its subagents edited files, found from the
 edited file's checkout. The session that edited a branch last holds the claim. `ase send <branch>` and `opr` then find it.
 
@@ -69,10 +68,11 @@ refuses an answer to a request that is no longer open.
    otherwise the message waits for the next prompt, and `ase send` says so.
 2. **`opr` shows what a session waits for.** Needs step 1. `opr` already reads `waiting` as blocked since
    `ghmeier/operator` #128, so work there can start from `main`.
-3. **`ase` reads the rest (proposed).** Usage limits, last replies, pull requests worked on, claimed branches, and Codex
-   sessions.
-4. **`opr` lists sessions through `ase`.** It drops its own readers for Claude and Codex, if the user agrees that sessions
-   then need `ase`. Sessions without the plugin, and background sessions with no running process, leave the board.
+3. **`ase` reads the rest.** Claimed branches first, then usage limits, last replies, pull requests worked on, and Codex
+   sessions. Check with the real program that Codex sessions register: in the research their hooks did not run.
+4. **`opr` lists sessions only through `ase`.** It drops its own readers for Claude and Codex, and says to install `ase`
+   when it is missing. This comes after a release of `ase` with step 3, so that `opr` loses nothing in between. Sessions
+   without the plugin, and background sessions with no running process, leave the board.
 5. **Answer from `opr`:** questions, plan approvals, and permission prompts. `ase answer` and the key in `opr`. First test
    subagent prompts and several at once.
 
@@ -84,11 +84,3 @@ Step 1 is useful alone. The later steps need it. Step 5 does not need steps 3 an
 - **A held hook outlives its prompt.** The node releases it when the status leaves `waiting`. Its time limit needs a value above
   the default of 600 seconds, or later answers do nothing.
 - **An answer reaches the wrong prompt.** Each request has its own id, and an answer names it.
-
-## Open questions
-
-For the user:
-
-1. May `opr` need `ase` to show sessions? Until now `ase` was optional there. Proposed: yes, because keeping both means
-   keeping two readers of the same files.
-2. Are claimed branches the branches a session works on, as described above?
