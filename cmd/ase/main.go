@@ -19,8 +19,6 @@ import (
 
 var version string
 
-const hookTimeout = 15 * time.Second
-
 type program struct {
 	node   *client.Client
 	input  io.Reader
@@ -91,6 +89,10 @@ func run(arguments []string) (int, error) {
 		err = ase.send(ctx, rest)
 	case "inbox":
 		err = ase.inbox(ctx, rest)
+	case "prompts":
+		err = ase.prompts(ctx, rest)
+	case "answer":
+		err = ase.answer(ctx, rest)
 	case "reply":
 		err = ase.reply(ctx, rest)
 	case "device":
@@ -151,9 +153,7 @@ func runHook(ctx context.Context, node *client.Client, arguments []string) (int,
 	if slices.Contains(arguments, "--wait") {
 		return runner.Wait(untilParentEnds(ctx))
 	}
-	ctx, cancel := context.WithTimeout(ctx, hookTimeout)
-	defer cancel()
-	if err := runner.Run(ctx); err != nil {
+	if err := runner.Run(untilParentEnds(ctx)); err != nil {
 		return 1, err
 	}
 	return 0, nil

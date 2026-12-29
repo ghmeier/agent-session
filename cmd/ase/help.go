@@ -14,7 +14,7 @@ const usage = `ase lets agent sessions message each other by the work they are o
   ase reply <id> [message]    answer a message
   ase device                  list your paired devices, or pair another
 
-ase help <command> explains one of them. ase list and ase inbox print JSON for programs.
+ase help <command> explains one of them. ase list, ase inbox and ase prompts print JSON for programs.
 `
 
 var details = map[string]string{
@@ -76,6 +76,19 @@ the usage limit, and the pull requests worked on. Paired devices do not get thos
 
 Prints a mailbox's messages of the last 7 days as JSON. While a program reads a mailbox at least once a minute, new
 sessions are told that they can write to it.
+`,
+	"prompts": `Usage: ase prompts
+
+Prints the prompts that Claude Code sessions on this device wait at, as JSON: the tool and its whole input. Those of
+background subagents are not there, because they can be answered only in the terminal.
+`,
+	"answer": `Usage: ase answer <id> --allow | --deny [reason] | --answers
+
+Answers a prompt that ase prompts lists. Only you can do this: it is refused inside an agent session.
+
+  --allow     approve the command or the plan, this once
+  --deny      refuse it, and tell the session why
+  --answers   answer its questions, with a JSON object on standard input that has each question and its answer
 `,
 	"hook": `Usage: ase hook <claude|codex> [--wait]
 

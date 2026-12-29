@@ -24,7 +24,10 @@ import (
 // Claude Code wakes an idle session when an asyncRewake hook exits with this code, and shows it standard error.
 const wakeExitCode = 2
 
-const reconnectDelay = time.Second
+const (
+	reconnectDelay = time.Second
+	timeLimit      = 15 * time.Second
+)
 
 const introduction = "Other agent sessions on the user's devices can message this one, and you can message them. " +
 	"`ase who` lists them. `ase send <branch, ticket key, pull request, plan, or session id> \"<message>\"` " +
@@ -89,6 +92,47 @@ func (runner Runner) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := runner.handle(ctx, event); err != nil {
+		return err
+	}
+	if event.Event == "PermissionRequest" && runner.Agent == "claude" && event.Subagent == "" && !runner.StartedByProgram {
+		return runner.offerPrompt(ctx, event)
+	}
+	return nil
+}
+
+func (runner Runner) offerPrompt(ctx context.Context, event input) error {
+	prompt := protocol.Prompt{Session: event.SessionID, Tool: event.Tool, Input: event.ToolInput}
+	answer, err := runner.Client.HoldPrompt(ctx, prompt)
+	for {
+		if _, lost := errors.AsType[client.ConnectionError](err); !lost || ctx.Err() != nil {
+			break
+		}
+		time.Sleep(reconnectDelay)
+		answer, err = runner.Client.HoldPrompt(ctx, prompt)
+	}
+	if ctx.Err() != nil || err == nil && answer == nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	decision := map[string]any{"behavior": "deny", "message": cmp.Or(answer.Reason, "The user refused this.")}
+	if answer.Allow {
+		approved, err := prompt.InputWith(*answer)
+		if err != nil {
+			return err
+		}
+		decision = map[string]any{"behavior": "allow", "updatedInput": approved}
+	}
+	return json.NewEncoder(runner.Output).Encode(map[string]any{
+		"hookSpecificOutput": map[string]any{"hookEventName": event.Event, "decision": decision},
+	})
+}
+
+func (runner Runner) handle(ctx context.Context, event input) error {
+	ctx, cancel := context.WithTimeout(ctx, timeLimit)
+	defer cancel()
 	switch event.Event {
 	case "SessionStart":
 		status := protocol.StatusIdle

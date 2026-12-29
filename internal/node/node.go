@@ -77,6 +77,7 @@ type Node struct {
 	waiters     map[string]int
 	changed     chan struct{}
 	transcripts transcript.Reader
+	prompts     []*heldPrompt
 }
 
 func New(device, directory string) (*Node, error) {
@@ -155,6 +156,9 @@ func (node *Node) register(session protocol.Session) error {
 	}
 	return node.change(func(state *state) error {
 		session.Device, session.LastActive = node.device, node.now()
+		if session.Status != protocol.StatusBlocked {
+			node.releasePrompt(session.ID)
+		}
 		if known := state.session(session.ID); known != nil {
 			session.LastReply, session.Claims = known.LastReply, known.Claims
 			session.TranscriptFile = cmp.Or(session.TranscriptFile, known.TranscriptFile)
@@ -194,6 +198,7 @@ func (node *Node) end(id string) error {
 	return node.change(func(state *state) error {
 		state.Sessions = slices.DeleteFunc(state.Sessions, func(session protocol.Session) bool { return session.ID == id })
 		delete(node.told, id)
+		node.releasePrompt(id)
 		return nil
 	})
 }

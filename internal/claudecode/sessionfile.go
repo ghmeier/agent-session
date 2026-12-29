@@ -30,13 +30,20 @@ func SessionFile(processID int) string {
 	return filepath.Join(directory, "sessions", strconv.Itoa(processID)+".json")
 }
 
+func read(path, sessionID string) (file sessionFile, found bool) {
+	content, err := os.ReadFile(path)
+	found = err == nil && json.Unmarshal(content, &file) == nil && file.SessionID == sessionID
+	return file, found
+}
+
+func Waiting(path, sessionID string) (waiting, known bool) {
+	file, found := read(path, sessionID)
+	return file.Status == "waiting", found
+}
+
 func Describe(session protocol.Session) protocol.Session {
-	if session.SessionFile == "" {
-		return session
-	}
-	content, err := os.ReadFile(session.SessionFile)
-	var file sessionFile
-	if err != nil || json.Unmarshal(content, &file) != nil || file.SessionID != session.ID {
+	file, found := read(session.SessionFile, session.ID)
+	if !found {
 		return session
 	}
 	session.Name = file.Name

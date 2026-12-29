@@ -59,6 +59,11 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "relay", func(_ context.Context, route protocol.Route) (nothing, error) {
 		return nothing{}, node.setRelay(route.Relay)
 	})
+	handle(mux, "hold-prompt", node.holdPrompt)
+	handle(mux, "prompts", func(context.Context, nothing) ([]protocol.Prompt, error) { return node.openPrompts(), nil })
+	handle(mux, "answer-prompt", func(_ context.Context, answer protocol.PromptAnswer) (nothing, error) {
+		return nothing{}, node.answerPrompt(answer)
+	})
 	handle(mux, "send", node.send)
 	handle(mux, "reply", func(ctx context.Context, reply protocol.ReplyRequest) (nothing, error) {
 		return nothing{}, node.reply(ctx, reply)

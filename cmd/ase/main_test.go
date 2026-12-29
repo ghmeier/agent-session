@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -40,7 +41,7 @@ func newProgram(t *testing.T, sessions ...protocol.Session) (program, *bytes.Buf
 }
 
 func TestEveryCommandHasHelp(t *testing.T) {
-	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "hook", "node"} {
+	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "prompts", "answer", "hook", "node"} {
 		text, err := helpFor(command)
 
 		if err != nil || !strings.HasPrefix(text, "Usage: ase "+command) {
@@ -55,6 +56,17 @@ func TestHelpOptionIsNotSentAsAMessage(t *testing.T) {
 	}
 	if asksForHelp([]string{"issue-12", "Does", "it", "take", "--help"}) {
 		t.Error("a message that ends in --help asks for help")
+	}
+}
+
+func TestAnswerIsRefusedInsideAnAgentSession(t *testing.T) {
+	ase, _ := newProgram(t)
+	t.Setenv("CLAUDECODE", "1")
+
+	err := ase.answer(t.Context(), []string{"prompt", "--allow"})
+
+	if !errors.Is(err, errAnsweredByAgent) {
+		t.Errorf("answer returned %v", err)
 	}
 }
 
