@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const approvedHooks = `{"id":2,"result":{"data":[{"hooks":[{"pluginId":"agent-session@agent-session","enabled":true,"trustStatus":"trusted"}]}]}}`
+
 type machine struct {
 	*testing.T
 	claude, codex, programs string
@@ -25,7 +27,7 @@ func newMachine(t *testing.T, programs ...string) machine {
 		"ase":      `echo v1.0.0`,
 		"ase-link": `true`,
 		"claude":   `echo "$@" >> "$CLAUDE_CONFIG_DIR/calls"; [ "$2" = install ] && echo '{"theme":"dark","enabledPlugins":{"agent-session@agent-session":true},"permissions":{"deny":["Read(.env)"],"allow":["Bash(a && b)"]}}' > "$CLAUDE_CONFIG_DIR/settings.json"; true`,
-		"codex":    `echo "$@" >> "$CODEX_HOME/calls"; [ "$2" = add ] && printf '[plugins."agent-session@agent-session"]\nenabled = true\n' > "$CODEX_HOME/config.toml"; true`,
+		"codex":    `if [ "$1" = app-server ]; then echo '{"id":1,"result":{}}'; cat "$CODEX_HOME/hooks" 2>/dev/null || echo '` + approvedHooks + `'; exit; fi; echo "$@" >> "$CODEX_HOME/calls"; [ "$2" = add ] && printf '[plugins."agent-session@agent-session"]\nenabled = true\n' > "$CODEX_HOME/config.toml"; true`,
 	}
 	for _, program := range append(programs, "ase", "ase-link") {
 		machine.write(filepath.Join(machine.programs, program), "#!/bin/sh\n"+scripts[program]+"\n")
@@ -176,6 +178,25 @@ func TestCheckChangesNothing(t *testing.T) {
 	}
 	if machine.read(filepath.Join(machine.claude, "settings.json")) != "" || machine.read(filepath.Join(machine.codex, "rules", "default.rules")) != "" {
 		t.Error("the check added a permission")
+	}
+}
+
+func TestCheckReportsCodexHooksThatDoNotRun(t *testing.T) {
+	for name, test := range map[string]struct{ hooks, remedy string }{
+		"one is not approved": {strings.Replace(approvedHooks, `[{"pluginId"`, `[{"pluginId":"agent-session@agent-session","enabled":true,"trustStatus":"untrusted"},{"pluginId"`, 1), "/hooks"},
+		"none are loaded":     {strings.Replace(approvedHooks, plugin, "another@plugin", 1), "Update Codex"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			machine := newMachine(t, "codex")
+			machine.run(Setup{AgreeToAll: true}, "")
+			machine.write(filepath.Join(machine.codex, "hooks"), test.hooks)
+
+			complete, output := machine.run(Setup{CheckOnly: true}, "")
+
+			if complete || !strings.Contains(output, test.remedy) {
+				t.Fatalf("complete = %t:\n%s", complete, output)
+			}
+		})
 	}
 }
 
