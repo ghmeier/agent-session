@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ type agent struct {
 	nextStep string
 
 	plugin func() (pluginState, error)
+	hooks  func(ctx context.Context) (hookState, error)
 
 	addition     string
 	settingsName string
@@ -60,7 +62,7 @@ var agents = []agent{
 		name: "Codex", program: "codex", add: "add",
 		turnOn:   "enabled = true under [plugins.\"" + plugin + "\"] in config.toml",
 		nextStep: "Start a new Codex session, and approve the plugin's hooks when Codex asks.",
-		plugin:   codexPlugin, addition: "a rule in " + codexRulesName, settingsName: codexRulesName,
+		plugin:   codexPlugin, hooks: codexHooks, addition: "a rule in " + codexRulesName, settingsName: codexRulesName,
 		blocked:    "Its sandbox blocks ase.",
 		permission: codexPermission, allow: allowInCodex,
 	},

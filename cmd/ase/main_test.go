@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,18 @@ func TestSendRefusesAnAmbiguousStartOfASessionID(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "several sessions") {
 		t.Errorf("send answered %v", err)
+	}
+}
+
+func TestACodexSessionIsToldApartFromOthersInItsProcess(t *testing.T) {
+	sender := protocol.Session{ID: secondID, Agent: "codex", ProcessID: os.Getppid()}
+	other := protocol.Session{ID: firstID, Agent: "codex", ProcessID: os.Getppid()}
+	t.Setenv("CODEX_SESSION_ID", sender.ID)
+
+	current, found, err := currentSession([]protocol.Session{other, sender})
+
+	if err != nil || !found || current.ID != sender.ID {
+		t.Fatalf("current = %+v, %t, %v", current, found, err)
 	}
 }
 

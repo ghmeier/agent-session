@@ -111,12 +111,27 @@ func (setup *Setup) preparePlugin(ctx context.Context, agent agent) error {
 	switch state {
 	case pluginOn:
 		setup.good("The plugin is installed.")
+		if agent.hooks != nil {
+			setup.checkHooks(ctx, agent)
+		}
 	case pluginOff:
 		setup.missing("The plugin is turned off. To turn it on: %s", agent.turnOn)
 	default:
 		setup.missing("The plugin is not installed.")
 	}
 	return nil
+}
+
+func (setup *Setup) checkHooks(ctx context.Context, agent agent) {
+	state, err := agent.hooks(ctx)
+	switch {
+	case err != nil:
+		setup.note("Whether %s runs the plugin's hooks is not known: %v", agent.name, err)
+	case state == hooksNotLoaded:
+		setup.missing("This version of %s does not load the plugin's hooks, so ase does not see its sessions. Update %s.", agent.name, agent.name)
+	case state == hooksSkipped && !setup.installed:
+		setup.missing("%s skips hooks of the plugin until you approve them. Type /hooks in %s to do that.", agent.name, agent.name)
+	}
 }
 
 func install(ctx context.Context, agent agent) error {

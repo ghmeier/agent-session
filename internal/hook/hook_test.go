@@ -259,6 +259,22 @@ func (fixture *fixture) edit(directory, extra string) {
 	fixture.run("claude", "PostToolUse", fmt.Sprintf(`,"tool_name":"Edit","tool_input":{"file_path":%q}%s`, directory+"/dates.go", extra))
 }
 
+func TestACodexPatchClaimsTheBranchOfEveryFileInIt(t *testing.T) {
+	const updated, moved = "issue-12-dates", "issue-30-forms"
+	fixture := newFixture(t)
+	directory := checkoutOn(t, updated)
+	patch := "*** Begin Patch\n*** Update File: dates.go\n@@\n-a\n+*** Add File: quoted.go\n*** Move to: " + checkoutOn(t, moved) + "/dates.go\n*** End Patch\n"
+	event := fmt.Sprintf(`{"session_id":"one","cwd":%q,"hook_event_name":"PostToolUse","tool_name":"apply_patch","tool_input":{"command":%q}}`, directory, patch)
+
+	err := Runner{Client: fixture.client, Agent: "codex", Input: strings.NewReader(event), Output: &fixture.output, Errors: &fixture.errors}.Run(t.Context())
+
+	sessions, listError := fixture.client.Sessions(t.Context())
+	expected := []protocol.Claim{{Repository: "acme/storefront", Branch: moved}, {Repository: "acme/storefront", Branch: updated}}
+	if err != nil || listError != nil || len(sessions) != 1 || !slices.Equal(sessions[0].Claims, expected) {
+		t.Fatalf("sessions = %+v, %v, %v", sessions, err, listError)
+	}
+}
+
 func TestASessionClaimsTheWorkBranchesItAndItsSubagentsEdit(t *testing.T) {
 	const own, delegated = "issue-12-dates", "issue-30-forms"
 	fixture := newFixture(t)

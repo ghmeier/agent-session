@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,18 +43,32 @@ type input struct {
 }
 
 func (event input) mentions() protocol.Mentions {
-	return protocol.MentionsIn(event.Prompt + "\n" + event.Answer + "\n" + event.editedFile())
+	return protocol.MentionsIn(event.Prompt + "\n" + event.Answer + "\n" + strings.Join(event.editedFiles(), "\n"))
 }
 
-func (event input) editedFile() string {
-	if event.Tool != "Edit" && event.Tool != "Write" {
-		return ""
-	}
+var patchedFilePattern = regexp.MustCompile(`(?m)^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$`)
+
+func (event input) editedFiles() []string {
 	var edited struct {
-		File string `json:"file_path"`
+		File  string `json:"file_path"`
+		Patch string `json:"command"`
 	}
 	json.Unmarshal(event.ToolInput, &edited)
-	return edited.File
+	switch event.Tool {
+	case "Edit", "Write":
+		return []string{edited.File}
+	case "apply_patch":
+		var files []string
+		for _, match := range patchedFilePattern.FindAllStringSubmatch(edited.Patch, -1) {
+			file := match[1]
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(event.Directory, file)
+			}
+			files = append(files, file)
+		}
+		return files
+	}
+	return nil
 }
 
 type Runner struct {
@@ -84,12 +101,12 @@ func (runner Runner) Run(ctx context.Context) error {
 		return runner.addContext(ctx, event)
 	case "PostToolUse":
 		if event.Subagent != "" {
-			return runner.claimEditedBranch(ctx, event)
+			return runner.claimEditedBranches(ctx, event)
 		}
 		if err := runner.register(ctx, event, protocol.StatusBusy); err != nil {
 			return err
 		}
-		if err := runner.claimEditedBranch(ctx, event); err != nil {
+		if err := runner.claimEditedBranches(ctx, event); err != nil {
 			return err
 		}
 		return runner.addContext(ctx, event)
@@ -105,16 +122,23 @@ func (runner Runner) Run(ctx context.Context) error {
 	return nil
 }
 
-func (runner Runner) claimEditedBranch(ctx context.Context, event input) error {
-	file := event.editedFile()
-	if file == "" {
-		return nil
+func (runner Runner) claimEditedBranches(ctx context.Context, event input) error {
+	var directories []string
+	for _, file := range event.editedFiles() {
+		if directory := filepath.Dir(file); !slices.Contains(directories, directory) {
+			directories = append(directories, directory)
+		}
 	}
-	found, isWork := checkout.WorkBranchOf(file)
-	if !isWork {
-		return nil
+	for _, directory := range directories {
+		found, isWork := checkout.WorkAt(directory)
+		if !isWork {
+			continue
+		}
+		if err := runner.Client.Claim(ctx, event.SessionID, protocol.Claim{Repository: found.Repository, Branch: found.Branch}); err != nil {
+			return err
+		}
 	}
-	return runner.Client.Claim(ctx, event.SessionID, protocol.Claim{Repository: found.Repository, Branch: found.Branch})
+	return nil
 }
 
 func (runner Runner) mailboxIntroduction(ctx context.Context, session string, start bool) string {
