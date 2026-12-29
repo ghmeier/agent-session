@@ -71,7 +71,7 @@ func (ase program) printInbox(inbox []received) error {
 }
 
 func (ase program) printQuestion(question received) {
-	fmt.Fprintf(ase.output, "%s, %s:\n  %s\n", question.From.Description, age(time.Since(question.SentAt)), printable(question.Text, 2))
+	fmt.Fprintf(ase.output, "%s, %s:\n  %s\n", printable(question.From.Description, 0), age(time.Since(question.SentAt)), printable(question.Text, 2))
 	if question.Detail != "" {
 		fmt.Fprintf(ase.output, "\n    %s\n\n", printable(question.Detail, 4))
 	}

@@ -51,8 +51,9 @@ A message that is not on the command line is read from standard input.
 
 Answer a question with the text of an option, or of several with a comma between them if it takes several, or in your own
 words if it takes free text. A permission is given only by its exact option, such as "Allow once", and only for this one
-time. Any other text refuses it and tells the session why. Only you can answer a question: it is refused inside an agent
-session, and in a program that was started from one.
+time. Any other text refuses it and tells the session why. Answering a question is refused inside an agent session, and
+in a program that was started from one, so that you decide. That does not stop an agent that you let run any command
+without asking.
 
   --from @<name>   before <to>: send as a program, which reads the answers with ase inbox @<name>
 `,

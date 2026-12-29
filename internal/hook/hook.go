@@ -307,7 +307,7 @@ func Render(messages []protocol.Message) string {
 		text := strings.ReplaceAll(message.Text, "</message", "<\\/message")
 		answer := fmt.Sprintf("Answer with: ase send %s%s \"<your answer>\"", protocol.MessageAddress, message.ID)
 		if message.InReplyTo != "" {
-			answer = "This answers your message " + message.InReplyTo + ". Reply only if something is still open."
+			answer = "This answers your message " + message.InReplyTo + ". Reply only if something is still open. " + answer
 		}
 		sender := cmp.Or(message.From.Description, "an unknown sender")
 		if message.From.Device != "" {

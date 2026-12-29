@@ -106,6 +106,51 @@ func TestInboxShowsAQuestionWithCharactersThatWouldHideTextInIt(t *testing.T) {
 	}
 }
 
+func TestInboxPrintsAQuestionInTheFormThatProgramsRead(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "session.json")
+	if err := os.WriteFile(file, []byte(`{"sessionId":"`+firstID+`","status":"waiting"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ase, output := newProgram(t, protocol.Session{ID: firstID, SessionFile: file})
+	go ase.node.Ask(t.Context(), protocol.AskRequest{Session: firstID, Questions: []protocol.Question{{
+		Text: "Which size?", Detail: "For the desk", Options: []protocol.Option{{Label: "Small", Description: "Fits"}}, Multiple: true, FreeText: true,
+	}}})
+	question := openQuestion(t, ase)
+
+	err := ase.run(t.Context(), "inbox", []string{"--json"})
+
+	for _, field := range []string{
+		`"address":"question:` + question.ID + `"`, `"session":"` + firstID + `"`, `"text":"Which size?"`, `"detail":"For the desk"`,
+		`"options":[{"label":"Small","description":"Fits"}]`, `"multiple":true`, `"free_text":true`,
+	} {
+		if err != nil || !strings.Contains(output.String(), field) {
+			t.Errorf("inbox printed %s without %s, %v", output, field, err)
+		}
+	}
+}
+
+func TestTheOlderNamesListAndReplyStillWork(t *testing.T) {
+	const mailbox, answer = "@opr", "UTC."
+	ase, output := newProgram(t, protocol.Session{ID: otherID, Branch: "issue-12"})
+	if _, err := ase.node.Send(t.Context(), protocol.Message{Target: otherID, From: protocol.Sender{Mailbox: mailbox}, Text: "Which time zone?"}); err != nil {
+		t.Fatal(err)
+	}
+	delivered, err := ase.node.Receive(t.Context(), otherID, false)
+	if err != nil || len(delivered) != 1 {
+		t.Fatalf("the session received %+v, %v", delivered, err)
+	}
+
+	listError := ase.run(t.Context(), "list", nil)
+	replyError := ase.run(t.Context(), "reply", []string{delivered[0].ID, answer})
+
+	if listError != nil || !strings.Contains(output.String(), `"sessions":[{"id":"`+otherID+`"`) {
+		t.Errorf("list printed %s, %v", output, listError)
+	}
+	if answers, err := ase.node.Inbox(t.Context(), mailbox); replyError != nil || err != nil || len(answers) != 1 || answers[0].Text != answer {
+		t.Errorf("the mailbox has %+v, %v, %v", answers, replyError, err)
+	}
+}
+
 func openQuestion(t *testing.T, ase program) protocol.Question {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {

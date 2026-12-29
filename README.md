@@ -37,8 +37,9 @@ Without Homebrew, download the archive for your machine from the
 
 `<to>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), an
 [agent-plan](https://github.com/ghmeier/agent-plan) document (its file, or a word of its file name), a session id from
-`ase who`, or the `message:<id>` or `question:<id>` that you answer. Only you can answer a question; agent sessions
-cannot. If several sessions match, the one that last edited files on the branch comes first, then one
+`ase who`, or the `message:<id>` or `question:<id>` that you answer. `ase` refuses to
+answer a question from inside an agent session, so that you decide. That does not stop an agent that you let run any
+command without asking. If several sessions match, the one that last edited files on the branch comes first, then one
 whose directory is on it. A message left off the command line is read from
 standard input. `ase help <command>` has the rest.
 
