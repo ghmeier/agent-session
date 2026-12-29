@@ -252,19 +252,19 @@ func (offered offeredPrompt) showStatus(status string) {
 	}
 }
 
-func (offered offeredPrompt) open() protocol.Prompt {
+func (offered offeredPrompt) open() []protocol.Question {
 	offered.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		sessions, err := offered.client.Sessions(offered.Context())
 		if err != nil {
 			offered.Fatal(err)
 		}
-		if len(sessions) == 1 && sessions[0].Prompt != nil {
-			return *sessions[0].Prompt
+		if len(sessions) == 1 && len(sessions[0].Questions) > 0 {
+			return sessions[0].Questions
 		}
 	}
 	offered.Fatal("the prompt was not offered")
-	return protocol.Prompt{}
+	return nil
 }
 
 func (offered offeredPrompt) waitUntilEnded() {
@@ -279,31 +279,36 @@ func (offered offeredPrompt) waitUntilEnded() {
 	}
 }
 
-func TestAnAnswerFromOutsideDecidesThePromptOfTheSession(t *testing.T) {
+func TestAnswersFromOutsideDecideThePromptOfTheSession(t *testing.T) {
 	const (
 		command   = `{"command":"make release"}`
 		plan      = `{"plan":"Ship it"}`
-		questions = `{"questions":[{"question":"Which color?","options":[{"label":"Blue"}]}]}`
+		questions = `{"questions":[{"question":"Which color?","options":[{"label":"Blue"}]},{"question":"Which size?"}]}`
 	)
 	for name, test := range map[string]struct {
-		tool, input, answer string
-		decision            string
+		tool, input string
+		answers     []string
+		decision    string
 	}{
-		"allowed":     {"Bash", command, "Allow once", `{"behavior":"allow","updatedInput":` + command + `}`},
-		"refused":     {"Bash", command, "Refuse", `{"behavior":"deny","message":"The user refused this."}`},
-		"other words": {"Bash", command, "Yes", `{"behavior":"deny","message":"Yes"}`},
-		"approved":    {"ExitPlanMode", plan, "Approve", `{"behavior":"allow","updatedInput":` + plan + `}`},
-		"answered": {"AskUserQuestion", questions, "Blue",
-			`{"behavior":"allow","updatedInput":{"answers":{"Which color?":"Blue"},` + questions[1:] + `}`},
+		"allowed":     {"Bash", command, []string{"Allow once"}, `{"behavior":"allow","updatedInput":` + command + `}`},
+		"refused":     {"Bash", command, []string{"Refuse"}, `{"behavior":"deny","message":"The user refused this."}`},
+		"other words": {"Bash", command, []string{"Yes"}, `{"behavior":"deny","message":"Yes"}`},
+		"approved":    {"ExitPlanMode", plan, []string{"Approve"}, `{"behavior":"allow","updatedInput":` + plan + `}`},
+		"answered": {"AskUserQuestion", questions, []string{"Blue", "As big as a desk"},
+			`{"behavior":"allow","updatedInput":{"answers":{"Which color?":"Blue","Which size?":"As big as a desk"},` + questions[1:] + `}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			offered := newFixture(t).offerPrompt(test.tool, test.input)
 
-			err := offered.client.AnswerPrompt(t.Context(), protocol.PromptAnswer{Prompt: offered.open().ID, Answers: []string{test.answer}})
+			for index, question := range slices.Backward(offered.open()) {
+				if err := offered.client.Answer(t.Context(), protocol.AnswerRequest{Question: question.ID, Text: test.answers[index]}); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			offered.waitUntilEnded()
-			if err != nil || !strings.Contains(offered.output.String(), `"decision":`+test.decision) {
-				t.Fatalf("%v, output = %s", err, offered.output.String())
+			if !strings.Contains(offered.output.String(), `"decision":`+test.decision) {
+				t.Fatalf("output = %s", offered.output.String())
 			}
 		})
 	}
@@ -311,11 +316,11 @@ func TestAnAnswerFromOutsideDecidesThePromptOfTheSession(t *testing.T) {
 
 func TestAPromptStaysOpenWhenAnotherToolFinishes(t *testing.T) {
 	offered := newFixture(t).offerPrompt("Bash", `{"command":"make release"}`)
-	prompt := offered.open()
+	questions := offered.open()
 
 	offered.run("claude", "PostToolUse", "")
 
-	if err := offered.client.AnswerPrompt(t.Context(), protocol.PromptAnswer{Prompt: prompt.ID, Answers: []string{"Allow once"}}); err != nil {
+	if err := offered.client.Answer(t.Context(), protocol.AnswerRequest{Question: questions[0].ID, Text: "Allow once"}); err != nil {
 		t.Error(err)
 	}
 	offered.waitUntilEnded()
@@ -347,12 +352,12 @@ func TestTheDialogOfASubagentIsNotHeldBack(t *testing.T) {
 
 func TestAPromptAnsweredInTheTerminalCannotBeAnsweredFromOutside(t *testing.T) {
 	offered := newFixture(t).offerPrompt("Bash", `{"command":"make release"}`)
-	prompt := offered.open()
+	questions := offered.open()
 
 	offered.showStatus("busy")
 	offered.waitUntilEnded()
 
-	if err := offered.client.AnswerPrompt(t.Context(), protocol.PromptAnswer{Prompt: prompt.ID, Answers: []string{"Allow once"}}); err == nil {
+	if err := offered.client.Answer(t.Context(), protocol.AnswerRequest{Question: questions[0].ID, Text: "Allow once"}); err == nil {
 		t.Error("a closed prompt was answered")
 	}
 	if offered.output.Len() > 0 {

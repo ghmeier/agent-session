@@ -37,6 +37,7 @@ func withoutPlaces(sessions []protocol.Session) []protocol.Session {
 	for index := range sessions {
 		sessions[index].Directory, sessions[index].ProcessID, sessions[index].ProcessName = "", 0, ""
 		sessions[index].SessionFile, sessions[index].TranscriptFile = "", ""
+		sessions[index].Questions = nil
 	}
 	return sessions
 }

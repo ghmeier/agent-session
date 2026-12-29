@@ -98,33 +98,36 @@ func (runner Runner) Run(ctx context.Context) error {
 		return err
 	}
 	if event.Event == "PermissionRequest" && runner.InTerminal && event.Subagent == "" {
-		return runner.offerPrompt(ctx, event)
+		return runner.askOutside(ctx, event)
 	}
 	return nil
 }
 
-func (runner Runner) offerPrompt(ctx context.Context, event input) error {
-	request := claudecode.ToolRequest{Tool: event.Tool, Input: event.ToolInput}
-	questions, err := request.Questions()
+func (runner Runner) askOutside(ctx context.Context, event input) error {
+	tool := claudecode.ToolRequest{Tool: event.Tool, Input: event.ToolInput}
+	questions, err := tool.Questions()
 	if err != nil || len(questions) == 0 {
 		return err
 	}
-	prompt := protocol.Prompt{Session: event.SessionID, Questions: questions, OpenedAt: time.Now()}
-	answer, err := runner.Client.HoldPrompt(ctx, prompt)
+	request := protocol.AskRequest{Session: event.SessionID, Questions: questions, AskedAt: time.Now()}
+	if content, err := json.Marshal(request); err != nil || len(content) > protocol.LargestRequest {
+		return err
+	}
+	answers, err := runner.Client.Ask(ctx, request)
 	for {
 		if _, lost := errors.AsType[client.ConnectionError](err); !lost || ctx.Err() != nil {
 			break
 		}
 		time.Sleep(reconnectDelay)
-		answer, err = runner.Client.HoldPrompt(ctx, prompt)
+		answers, err = runner.Client.Ask(ctx, request)
 	}
-	if ctx.Err() != nil || err == nil && answer == nil {
+	if ctx.Err() != nil || err == nil && answers == nil {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	decision, err := request.Decision(answer.Answers)
+	decision, err := tool.Decision(answers)
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func newProgram(t *testing.T, sessions ...protocol.Session) (program, *bytes.Buf
 }
 
 func TestEveryCommandHasHelp(t *testing.T) {
-	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "answer", "hook", "node"} {
+	for _, command := range []string{"setup", "who", "send", "reply", "device", "list", "inbox", "hook", "node"} {
 		text, err := helpFor(command)
 
 		if err != nil || !strings.HasPrefix(text, "Usage: ase "+command) {
@@ -59,15 +60,49 @@ func TestHelpOptionIsNotSentAsAMessage(t *testing.T) {
 	}
 }
 
-func TestAnswerIsRefusedInsideAnAgentSession(t *testing.T) {
-	ase, _ := newProgram(t)
-	t.Setenv("CLAUDECODE", "1")
+func TestAnAgentSessionCannotAnswerAQuestion(t *testing.T) {
+	for name, test := range map[string]struct {
+		variable  string
+		processID int
+	}{
+		"known by its environment": {"1", 0},
+		"known by its process":     {"", os.Getppid()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "session.json")
+			if err := os.WriteFile(file, []byte(`{"sessionId":"`+firstID+`","status":"waiting"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ase, _ := newProgram(t, protocol.Session{ID: firstID, SessionFile: file, ProcessID: test.processID})
+			for _, variable := range []string{"CODEX_SESSION_ID", "CODEX_THREAD_ID"} {
+				t.Setenv(variable, "")
+			}
+			t.Setenv("CLAUDECODE", test.variable)
+			consent := protocol.Option{Label: "Allow once"}
+			go ase.node.Ask(t.Context(), protocol.AskRequest{Session: firstID, Questions: []protocol.Question{{Options: []protocol.Option{consent}}}})
 
-	err := ase.answer(t.Context(), []string{"prompt", "--allow"})
+			err := ase.reply(t.Context(), []string{openQuestion(t, ase).ID, consent.Label})
 
-	if !errors.Is(err, errAnsweredByAgent) {
-		t.Errorf("answer returned %v", err)
+			if !errors.Is(err, errAnsweredByAgent) {
+				t.Errorf("reply returned %v", err)
+			}
+		})
 	}
+}
+
+func openQuestion(t *testing.T, ase program) protocol.Question {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		sessions, err := ase.node.Sessions(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sessions[0].Questions) > 0 {
+			return sessions[0].Questions[0]
+		}
+	}
+	t.Fatal("the question is not open")
+	return protocol.Question{}
 }
 
 func TestSendRefusesAnUnknownOption(t *testing.T) {

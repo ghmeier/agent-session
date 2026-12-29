@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
@@ -20,9 +22,22 @@ const (
 )
 
 type askedQuestion struct {
-	Question    string            `json:"question"`
-	Options     []protocol.Option `json:"options"`
-	MultiSelect bool              `json:"multiSelect"`
+	Question string `json:"question"`
+	Options  []struct {
+		Label       string `json:"label"`
+		Description string `json:"description"`
+		Preview     string `json:"preview"`
+	} `json:"options"`
+	MultiSelect bool `json:"multiSelect"`
+}
+
+func (asked askedQuestion) question() protocol.Question {
+	question := protocol.Question{Text: asked.Question, Options: []protocol.Option{}, Multiple: asked.MultiSelect, FreeText: true}
+	for _, option := range asked.Options {
+		description := strings.TrimSpace(option.Description + "\n" + option.Preview)
+		question.Options = append(question.Options, protocol.Option{Label: option.Label, Description: description})
+	}
+	return question
 }
 
 type ToolRequest struct {
@@ -41,11 +56,13 @@ func (request ToolRequest) Questions() ([]protocol.Question, error) {
 		if err := json.Unmarshal(input["questions"], &asked); err != nil {
 			return nil, fmt.Errorf("reading the questions: %w", err)
 		}
-		questions := make([]protocol.Question, len(asked))
-		for index, question := range asked {
-			questions[index] = protocol.Question{
-				Text: question.Question, Options: question.Options, Multiple: question.MultiSelect, FreeText: true,
+		var questions []protocol.Question
+		for _, question := range asked {
+			// Claude Code takes the answers by the text of their question.
+			if slices.ContainsFunc(questions, func(other protocol.Question) bool { return other.Text == question.Question }) {
+				return nil, nil
 			}
+			questions = append(questions, question.question())
 		}
 		return questions, nil
 	case planTool:
@@ -58,13 +75,16 @@ func (ToolRequest) permission(text string, input map[string]json.RawMessage, con
 	var detail []string
 	for _, name := range slices.Sorted(maps.Keys(input)) {
 		var value string
-		if json.Unmarshal(input[name], &value) != nil {
+		if input[name][0] != '"' || json.Unmarshal(input[name], &value) != nil {
 			value = string(input[name])
 		}
 		if strings.Contains(value, "\n") {
 			value = "\n  " + strings.ReplaceAll(value, "\n", "\n  ")
 		} else {
 			value = " " + value
+		}
+		if strings.ContainsFunc(name, unicode.IsControl) {
+			name = strconv.Quote(name)
 		}
 		detail = append(detail, name+":"+value)
 	}

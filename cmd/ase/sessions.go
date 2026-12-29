@@ -169,7 +169,7 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		Branch     string                 `json:"branch,omitempty"`
 		Status     protocol.Status        `json:"status"`
 		WaitingFor string                 `json:"waiting_for,omitempty"`
-		Prompt     *protocol.Prompt       `json:"prompt,omitempty"`
+		Questions  []protocol.Question    `json:"questions,omitempty"`
 		LastActive time.Time              `json:"last_active"`
 		LastReply  *protocol.Reply        `json:"last_reply,omitempty"`
 		UsageLimit *protocol.UsageLimit   `json:"usage_limit,omitempty"`
@@ -187,7 +187,7 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		}
 		output.Sessions = append(output.Sessions, listed{
 			ID: session.ID, Name: name, Agent: session.Agent, Directory: session.Directory, Repository: session.Repository, Branch: session.Branch,
-			Status: session.Status, WaitingFor: session.WaitingFor, Prompt: session.Prompt, LastActive: session.LastActive, LastReply: session.LastReply, UsageLimit: session.UsageLimit, Claims: session.Claims, WorksOn: session.WorksOn, Mentions: session.Mentions,
+			Status: session.Status, WaitingFor: session.WaitingFor, Questions: session.Questions, LastActive: session.LastActive, LastReply: session.LastReply, UsageLimit: session.UsageLimit, Claims: session.Claims, WorksOn: session.WorksOn, Mentions: session.Mentions,
 		})
 	}
 	return json.NewEncoder(ase.output).Encode(output)
@@ -304,7 +304,7 @@ func whenRead(recipient protocol.Session) string {
 
 func (ase program) reply(ctx context.Context, arguments []string) error {
 	if len(arguments) == 0 {
-		return misused("reply", "reply needs the id of the message it answers")
+		return misused("reply", "reply needs the id of the message or the question it answers")
 	}
 	if strings.HasPrefix(arguments[0], "-") {
 		return misused("reply", fmt.Sprintf("reply has no option %q", arguments[0]))
@@ -317,7 +317,14 @@ func (ase program) reply(ctx context.Context, arguments []string) error {
 	if err != nil {
 		return err
 	}
-	if err := ase.node.Reply(ctx, protocol.ReplyRequest{Message: arguments[0], From: sender(sessions), Text: text}); err != nil {
+	if asksQuestion(sessions, arguments[0]) {
+		if err = refuseAgents(sessions); err == nil {
+			err = ase.node.Answer(ctx, protocol.AnswerRequest{Question: arguments[0], Text: text})
+		}
+	} else {
+		err = ase.node.Reply(ctx, protocol.ReplyRequest{Message: arguments[0], From: sender(sessions), Text: text})
+	}
+	if err != nil {
 		return err
 	}
 	fmt.Fprintln(ase.output, "Answered.")

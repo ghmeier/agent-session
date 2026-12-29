@@ -49,7 +49,7 @@ type Session struct {
 	LastReply      *Reply        `json:"last_reply,omitempty"`
 	ProcessID      int           `json:"process_id,omitempty"`
 	ProcessName    string        `json:"process_name,omitempty"`
-	Prompt         *Prompt       `json:"prompt,omitempty"`
+	Questions      []Question    `json:"questions,omitempty"`
 	SessionFile    string        `json:"session_file,omitempty"`
 	TranscriptFile string        `json:"transcript_file,omitempty"`
 	UsageLimit     *UsageLimit   `json:"usage_limit,omitempty"`

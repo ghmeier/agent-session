@@ -50,6 +50,14 @@ A message that is not on the command line is read from standard input.
 
 Answers the message with that id, which is printed with each message a session receives.
 A message that is not on the command line is read from standard input.
+
+It also answers a question that a session on this device waits with, such as a permission. ase list shows each session's
+open "questions" with their ids and options. Answer with the text of an option, or of several with a comma between them
+if the question takes several, or in your own words if it takes free text.
+
+A permission is given only by its exact option, such as "Allow once", and only for this one time. Any other text refuses
+it and tells the session why. Only you can answer a question: it is refused inside an agent session, and in a program
+that was started from one.
 `,
 	"device": `Usage: ase device [command]
 
@@ -70,24 +78,12 @@ For cloud sessions, which run on a new machine each time:
 	"list": `Usage: ase list
 
 Prints the sessions as JSON. ase who is the readable form. For the sessions on this device it includes the last reply,
-the usage limit, the pull requests worked on, and the prompt that ase answer answers. Paired devices do not get those.
+the usage limit, the pull requests worked on, and the open questions. Paired devices do not get those.
 `,
 	"inbox": `Usage: ase inbox @<name>
 
 Prints a mailbox's messages of the last 7 days as JSON. While a program reads a mailbox at least once a minute, new
 sessions are told that they can write to it.
-`,
-	"answer": `Usage: ase answer <id> <answer>...
-
-Answers what a session on this device waits for. ase list shows it as the session's "prompt": its id, and its questions
-with their options. Give one answer for each question, in order: the text of an option or, if the question takes free
-text, your own words. Separate several options with a comma. Without answers on the command line, a JSON list of them
-is read from standard input.
-
-A permission is given only by its exact option, such as "Allow once", and only for this one time. Any other text refuses
-it and tells the session why.
-
-Only you can do this: it is refused inside an agent session, and in a program that was started from one.
 `,
 	"hook": `Usage: ase hook <claude|codex> [--wait]
 
