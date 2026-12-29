@@ -19,7 +19,7 @@ func (node *Node) LocalHandler() http.Handler {
 		return nothing{}, node.end(request.Session)
 	})
 	handle(mux, "sessions", func(context.Context, nothing) ([]protocol.Session, error) {
-		return node.sessions(), nil
+		return described(node.sessions()), nil
 	})
 	handle(mux, "receive", func(ctx context.Context, request protocol.ReceiveRequest) ([]protocol.Message, error) {
 		return node.receive(ctx, request.Session, request.Wait)

@@ -21,6 +21,7 @@ type Reply struct {
 
 type Session struct {
 	ID          string    `json:"id"`
+	Name        string    `json:"name,omitempty"`
 	Device      string    `json:"device"`
 	DeviceID    string    `json:"device_id,omitempty"`
 	Through     string    `json:"through,omitempty"`
@@ -29,10 +30,12 @@ type Session struct {
 	Repository  string    `json:"repository"`
 	Branch      string    `json:"branch"`
 	Status      Status    `json:"status"`
+	WaitingFor  string    `json:"waiting_for,omitempty"`
 	LastActive  time.Time `json:"last_active"`
 	LastReply   *Reply    `json:"last_reply,omitempty"`
 	ProcessID   int       `json:"process_id,omitempty"`
 	ProcessName string    `json:"process_name,omitempty"`
+	SessionFile string    `json:"session_file,omitempty"`
 	Mentions
 }
 

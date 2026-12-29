@@ -559,9 +559,51 @@ func TestReceiveDeliversOnceToHooksThatRunTogether(t *testing.T) {
 	}
 }
 
+func TestAWaitOutlastsABlockedTurnAndDeliversOnceTheSessionIsIdle(t *testing.T) {
+	served := newNode(t, "laptop")
+	node := connect(t, served.LocalHandler())
+	setStatus(t, node, "worker", protocol.StatusIdle)
+	received := make(chan []protocol.Message, 1)
+	go func() {
+		messages, _ := node.Receive(t.Context(), "worker", true)
+		received <- messages
+	}()
+	waitUntilWaiting(t, served, "worker", 1)
+	setStatus(t, node, "worker", protocol.StatusBlocked)
+	sent := protocol.Message{Target: "worker", Text: "Dates are in UTC."}
+	send(t, node, sent)
+	select {
+	case messages := <-received:
+		t.Fatalf("a blocked session received %+v", messages)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	setStatus(t, node, "worker", protocol.StatusIdle)
+
+	select {
+	case messages := <-received:
+		if len(messages) != 1 || messages[0].Text != sent.Text {
+			t.Fatalf("messages = %+v", messages)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the message was not delivered")
+	}
+}
+
+func setStatus(t *testing.T, node *client.Client, id string, status protocol.Status) {
+	t.Helper()
+	if err := node.Register(t.Context(), protocol.Session{ID: id, Status: status}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAWaitEndsQuietlyWhenItIsNoLongerNeeded(t *testing.T) {
 	for name, change := range map[string]func(t *testing.T, node *client.Client){
-		"the session works again": func(t *testing.T, node *client.Client) { register(t, node, "worker", "issue-12") },
+		"another wait replaced it": func(t *testing.T, node *client.Client) {
+			ctx, stop := context.WithCancel(t.Context())
+			t.Cleanup(stop)
+			go node.Receive(ctx, "worker", true)
+		},
 		"the session ended": func(t *testing.T, node *client.Client) {
 			if err := node.End(t.Context(), "worker"); err != nil {
 				t.Fatal(err)
@@ -580,7 +622,7 @@ func TestAWaitEndsQuietlyWhenItIsNoLongerNeeded(t *testing.T) {
 				}
 				ended <- err
 			}()
-			waitUntilIdle(t, served)
+			waitUntilWaiting(t, served, "worker", 1)
 
 			change(t, node)
 
@@ -596,15 +638,18 @@ func TestAWaitEndsQuietlyWhenItIsNoLongerNeeded(t *testing.T) {
 	}
 }
 
-func waitUntilIdle(t *testing.T, node *Node) {
+func waitUntilWaiting(t *testing.T, node *Node, id string, waiters int) {
 	t.Helper()
 	for range 500 {
-		if node.ownSessions()[0].Status == protocol.StatusIdle {
+		node.mutex.Lock()
+		waiting := node.waiters[id]
+		node.mutex.Unlock()
+		if waiting == waiters {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("the session never became idle")
+	t.Fatal("no hook is waiting")
 }
 
 func TestAMessageStaysWhenTheWaitingHookIsGone(t *testing.T) {
@@ -617,7 +662,7 @@ func TestAMessageStaysWhenTheWaitingHookIsGone(t *testing.T) {
 		served.receive(waiting, "worker", true)
 		close(ended)
 	}()
-	waitUntilIdle(t, served)
+	waitUntilWaiting(t, served, "worker", 1)
 	stop()
 	<-ended
 

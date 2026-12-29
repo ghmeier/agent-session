@@ -63,8 +63,8 @@ ase device invite          # on one device; prints a code that works once, withi
 ase device join <code>     # on the other
 ```
 
-`ase who`, `send`, and `reply` then cover both. A paired device can see your sessions' agent, repository, branch,
-status, last reply, and the pull requests and plans they named, and can message them. To unpair, run `ase device remove <name>` on both.
+`ase who`, `send`, and `reply` then cover both. A paired device can see your sessions' name, agent, repository, branch,
+status, the kind of prompt they wait at, last reply, and the pull requests and plans they named, and can message them. To unpair, run `ase device remove <name>` on both.
 
 Devices that are paired with the same device also reach each other through it, while it is awake. They see and message
 each other's sessions as if they were paired, and `ase device` shows which device is in between. This goes one device

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ghmeier/agent-session/internal/checkout"
+	"github.com/ghmeier/agent-session/internal/claudecode"
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/process"
 	"github.com/ghmeier/agent-session/internal/protocol"
@@ -89,6 +90,8 @@ func (runner Runner) Run(ctx context.Context) error {
 		return runner.addContext(ctx, event)
 	case "PermissionRequest":
 		return runner.register(ctx, event, protocol.StatusBlocked)
+	case "Interrupt":
+		return runner.register(ctx, event, protocol.StatusIdle)
 	case "Stop":
 		return runner.stop(ctx, event)
 	case "SessionEnd":
@@ -155,10 +158,14 @@ func (runner Runner) register(ctx context.Context, event input, status protocol.
 	if table, err := process.Running(); err == nil {
 		agent = table.Agent()
 	}
+	sessionFile := ""
+	if runner.Agent == "claude" && agent.ID != 0 {
+		sessionFile = claudecode.SessionFile(agent.ID)
+	}
 	return runner.Client.Register(ctx, protocol.Session{
 		ID: event.SessionID, Agent: runner.Agent, Directory: event.Directory,
 		Repository: found.Repository, Branch: found.Branch, Status: status,
-		ProcessID: agent.ID, ProcessName: agent.Name, Mentions: event.mentions(),
+		ProcessID: agent.ID, ProcessName: agent.Name, SessionFile: sessionFile, Mentions: event.mentions(),
 	})
 }
 

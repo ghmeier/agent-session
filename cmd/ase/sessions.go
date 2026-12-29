@@ -159,9 +159,12 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 	type listed struct {
 		ID         string          `json:"id"`
 		Name       string          `json:"name"`
+		Agent      string          `json:"agent"`
+		Directory  string          `json:"directory,omitempty"`
 		Repository string          `json:"repository,omitempty"`
 		Branch     string          `json:"branch,omitempty"`
 		Status     protocol.Status `json:"status"`
+		WaitingFor string          `json:"waiting_for,omitempty"`
 		LastActive time.Time       `json:"last_active"`
 		LastReply  *protocol.Reply `json:"last_reply,omitempty"`
 		protocol.Mentions
@@ -170,13 +173,13 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		Sessions []listed `json:"sessions"`
 	}{Sessions: []listed{}}
 	for _, session := range sessions {
-		name := describe(session)
+		name := cmp.Or(session.Name, describe(session))
 		if session.DeviceID != "" {
 			name += ", " + session.Device
 		}
 		output.Sessions = append(output.Sessions, listed{
-			ID: session.ID, Name: name, Repository: session.Repository, Branch: session.Branch,
-			Status: session.Status, LastActive: session.LastActive, LastReply: session.LastReply, Mentions: session.Mentions,
+			ID: session.ID, Name: name, Agent: session.Agent, Directory: session.Directory, Repository: session.Repository, Branch: session.Branch,
+			Status: session.Status, WaitingFor: session.WaitingFor, LastActive: session.LastActive, LastReply: session.LastReply, Mentions: session.Mentions,
 		})
 	}
 	return json.NewEncoder(ase.output).Encode(output)

@@ -530,7 +530,7 @@ func (node *Node) greeted(id string, greeting protocol.Greeting) (protocol.Devic
 		node.save()
 	}
 	return protocol.DeviceStatus{
-		Grants: node.grantsFor(id), Route: route, Sessions: withoutPlaces(node.state.Sessions), Mailboxes: node.ownMailboxes(),
+		Grants: node.grantsFor(id), Route: route, Sessions: withoutPlaces(described(node.state.Sessions)), Mailboxes: node.ownMailboxes(),
 		AcceptsPassedOn: true, Shared: node.devicesToShareWith(id),
 	}, nil
 }

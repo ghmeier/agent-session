@@ -61,6 +61,16 @@
         ]
       }
     ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v ase >/dev/null 2>&1 || exit 0; ase hook claude"
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "hooks": [
