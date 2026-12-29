@@ -1,9 +1,9 @@
 ---
 title: Sessions that find and message each other
-status: active
+status: completed
 tags: [roadmap]
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 next_step: Confirm on the Mac that a session that waits for the user becomes a to-do in opr. New work is in plan/devices and plan/releases.
 ---
 # Sessions that find and message each other

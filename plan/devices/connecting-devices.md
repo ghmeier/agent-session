@@ -1,9 +1,9 @@
 ---
 title: Connecting devices
-status: active
+status: completed
 tags: []
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 next_step: A relay the user runs, once they want one. Until then it depends on iroh's public relay.
 ---
 # Connecting devices

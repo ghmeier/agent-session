@@ -2,8 +2,8 @@
 title: Releases from GitHub
 tags: []
 created: 2026-12-23
-updated: 2026-12-23
-status: active
+updated: 2026-12-29
+status: completed
 next_step: On hold. The user has not decided whether to do this; do not start it.
 ---
 # Releases from GitHub

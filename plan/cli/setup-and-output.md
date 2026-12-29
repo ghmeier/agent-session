@@ -1,9 +1,9 @@
 ---
 title: One-command setup and clearer output
-status: active
+status: completed
 tags: [cli]
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-29
 ---
 
 # One-command setup and clearer output
