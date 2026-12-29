@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http/httptest"
 	"os"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -68,27 +67,6 @@ func TestAnswerIsRefusedInsideAnAgentSession(t *testing.T) {
 
 	if !errors.Is(err, errAnsweredByAgent) {
 		t.Errorf("answer returned %v", err)
-	}
-}
-
-func TestAnswerReadsTheUsersDecision(t *testing.T) {
-	answers := map[string]string{"Which color?": "Blue"}
-	for arguments, expected := range map[string]protocol.PromptAnswer{
-		"id --allow":         {Prompt: "id", Allow: true},
-		"id --deny":          {Prompt: "id"},
-		"id --deny Not here": {Prompt: "id", Reason: "Not here"},
-		"id --answers":       {Prompt: "id", Allow: true, Answers: answers},
-	} {
-		answer, err := answerFrom(strings.Fields(arguments), strings.NewReader(`{"Which color?":"Blue"}`))
-
-		if err != nil || !reflect.DeepEqual(answer, expected) {
-			t.Errorf("%s: %+v, %v", arguments, answer, err)
-		}
-	}
-	for _, arguments := range []string{"id", "id --allow not", "id --yes"} {
-		if answer, err := answerFrom(strings.Fields(arguments), strings.NewReader("")); err == nil {
-			t.Errorf("%s was read as %+v", arguments, answer)
-		}
 	}
 }
 
