@@ -19,9 +19,11 @@ import (
 
 	"github.com/ghmeier/agent-session/internal/claudecode"
 	"github.com/ghmeier/agent-session/internal/client"
+	"github.com/ghmeier/agent-session/internal/codex"
 	"github.com/ghmeier/agent-session/internal/enrollment"
 	"github.com/ghmeier/agent-session/internal/process"
 	"github.com/ghmeier/agent-session/internal/protocol"
+	"github.com/ghmeier/agent-session/internal/transcript"
 )
 
 const (
@@ -74,6 +76,7 @@ type Node struct {
 	invitations []invitation
 	waiters     map[string]int
 	changed     chan struct{}
+	transcripts transcript.Reader
 }
 
 func New(device, directory string) (*Node, error) {
@@ -154,6 +157,7 @@ func (node *Node) register(session protocol.Session) error {
 		session.Device, session.LastActive = node.device, node.now()
 		if known := state.session(session.ID); known != nil {
 			session.LastReply, session.Claims = known.LastReply, known.Claims
+			session.TranscriptFile = cmp.Or(session.TranscriptFile, known.TranscriptFile)
 			session.Mentions = session.Mentions.After(known.Mentions)
 			*known = session
 			return nil
@@ -222,8 +226,12 @@ func (node *Node) knownSessions() []protocol.Session {
 func described(sessions []protocol.Session) []protocol.Session {
 	sessions = slices.Clone(sessions)
 	for index, session := range sessions {
-		if session.DeviceID == "" {
+		switch {
+		case session.DeviceID != "":
+		case session.Agent == "claude":
 			sessions[index] = claudecode.Describe(session)
+		case session.Agent == "codex":
+			sessions[index] = codex.Describe(session)
 		}
 	}
 	return sessions

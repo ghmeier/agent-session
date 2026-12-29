@@ -16,6 +16,7 @@ import (
 	"github.com/ghmeier/agent-session/internal/checkout"
 	"github.com/ghmeier/agent-session/internal/claudecode"
 	"github.com/ghmeier/agent-session/internal/client"
+	"github.com/ghmeier/agent-session/internal/codex"
 	"github.com/ghmeier/agent-session/internal/process"
 	"github.com/ghmeier/agent-session/internal/protocol"
 )
@@ -31,15 +32,16 @@ const introduction = "Other agent sessions on the user's devices can message thi
 	"without checking with them first."
 
 type input struct {
-	Event     string          `json:"hook_event_name"`
-	SessionID string          `json:"session_id"`
-	Directory string          `json:"cwd"`
-	Source    string          `json:"source"`
-	Subagent  string          `json:"agent_id"`
-	Prompt    string          `json:"prompt"`
-	Answer    string          `json:"last_assistant_message"`
-	Tool      string          `json:"tool_name"`
-	ToolInput json.RawMessage `json:"tool_input"`
+	Event      string          `json:"hook_event_name"`
+	SessionID  string          `json:"session_id"`
+	Directory  string          `json:"cwd"`
+	Source     string          `json:"source"`
+	Subagent   string          `json:"agent_id"`
+	Transcript string          `json:"transcript_path"`
+	Prompt     string          `json:"prompt"`
+	Answer     string          `json:"last_assistant_message"`
+	Tool       string          `json:"tool_name"`
+	ToolInput  json.RawMessage `json:"tool_input"`
 }
 
 func (event input) mentions() protocol.Mentions {
@@ -200,13 +202,16 @@ func (runner Runner) register(ctx context.Context, event input, status protocol.
 		agent = table.Agent()
 	}
 	sessionFile := ""
-	if runner.Agent == "claude" && agent.ID != 0 {
+	switch {
+	case runner.Agent == "claude" && agent.ID != 0:
 		sessionFile = claudecode.SessionFile(agent.ID)
+	case runner.Agent == "codex":
+		sessionFile = codex.SessionIndex()
 	}
 	return runner.Client.Register(ctx, protocol.Session{
 		ID: event.SessionID, Agent: runner.Agent, Directory: event.Directory,
 		Repository: found.Repository, Branch: found.Branch, Status: status,
-		ProcessID: agent.ID, ProcessName: agent.Name, SessionFile: sessionFile, Mentions: event.mentions(),
+		ProcessID: agent.ID, ProcessName: agent.Name, SessionFile: sessionFile, TranscriptFile: event.Transcript, Mentions: event.mentions(),
 	})
 }
 

@@ -259,6 +259,29 @@ func (fixture *fixture) edit(directory, extra string) {
 	fixture.run("claude", "PostToolUse", fmt.Sprintf(`,"tool_name":"Edit","tool_input":{"file_path":%q}%s`, directory+"/dates.go", extra))
 }
 
+func TestTheHooksTellTheNodeWhereTheTranscriptIs(t *testing.T) {
+	const reply = "Fixed the dates."
+	for agent, line := range map[string]string{
+		"claude": `{"type":"assistant","timestamp":"2026-12-29T09:00:00Z","message":{"content":"` + reply + `"}}`,
+		"codex":  `{"type":"response_item","timestamp":"2026-12-29T09:00:00Z","payload":{"type":"message","role":"assistant","content":[{"text":"` + reply + `"}]}}`,
+	} {
+		t.Run(agent, func(t *testing.T) {
+			fixture := newFixture(t)
+			transcript := filepath.Join(t.TempDir(), "transcript.jsonl")
+			if err := os.WriteFile(transcript, []byte(line+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			fixture.run(agent, "Stop", fmt.Sprintf(`,"transcript_path":%q`, transcript))
+
+			sessions, err := fixture.client.Sessions(t.Context())
+			if err != nil || len(sessions) != 1 || sessions[0].LastReply == nil || sessions[0].LastReply.Text != reply {
+				t.Fatalf("sessions = %+v, %v", sessions, err)
+			}
+		})
+	}
+}
+
 func TestACodexPatchClaimsTheBranchOfEveryFileInIt(t *testing.T) {
 	const updated, moved = "issue-12-dates", "issue-30-forms"
 	fixture := newFixture(t)
