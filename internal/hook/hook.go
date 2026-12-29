@@ -40,16 +40,18 @@ type input struct {
 }
 
 func (event input) mentions() protocol.Mentions {
-	text := event.Prompt + "\n" + event.Answer
-	if event.Tool == "Edit" || event.Tool == "Write" {
-		var edited struct {
-			File string `json:"file_path"`
-		}
-		if json.Unmarshal(event.ToolInput, &edited) == nil {
-			text += "\n" + edited.File
-		}
+	return protocol.MentionsIn(event.Prompt + "\n" + event.Answer + "\n" + event.editedFile())
+}
+
+func (event input) editedFile() string {
+	if event.Tool != "Edit" && event.Tool != "Write" {
+		return ""
 	}
-	return protocol.MentionsIn(text)
+	var edited struct {
+		File string `json:"file_path"`
+	}
+	json.Unmarshal(event.ToolInput, &edited)
+	return edited.File
 }
 
 type Runner struct {
@@ -82,9 +84,12 @@ func (runner Runner) Run(ctx context.Context) error {
 		return runner.addContext(ctx, event)
 	case "PostToolUse":
 		if event.Subagent != "" {
-			return nil
+			return runner.claimEditedBranch(ctx, event)
 		}
 		if err := runner.register(ctx, event, protocol.StatusBusy); err != nil {
+			return err
+		}
+		if err := runner.claimEditedBranch(ctx, event); err != nil {
 			return err
 		}
 		return runner.addContext(ctx, event)
@@ -98,6 +103,18 @@ func (runner Runner) Run(ctx context.Context) error {
 		return runner.Client.End(ctx, event.SessionID)
 	}
 	return nil
+}
+
+func (runner Runner) claimEditedBranch(ctx context.Context, event input) error {
+	file := event.editedFile()
+	if file == "" {
+		return nil
+	}
+	found, isWork := checkout.WorkBranchOf(file)
+	if !isWork {
+		return nil
+	}
+	return runner.Client.Claim(ctx, event.SessionID, protocol.Claim{Repository: found.Repository, Branch: found.Branch})
 }
 
 func (runner Runner) mailboxIntroduction(ctx context.Context, session string, start bool) string {

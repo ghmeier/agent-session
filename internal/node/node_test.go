@@ -673,6 +673,27 @@ func TestAMessageStaysWhenTheWaitingHookIsGone(t *testing.T) {
 	}
 }
 
+func TestTheSessionThatEditedABranchLastHoldsItsClaim(t *testing.T) {
+	node := connect(t, newNode(t, "laptop").LocalHandler())
+	register(t, node, "first", "main")
+	register(t, node, "second", "main")
+	contested := protocol.Claim{Repository: "acme/storefront", Branch: "issue-12"}
+	kept := protocol.Claim{Repository: "acme/billing", Branch: "issue-12"}
+
+	for _, request := range []protocol.ClaimRequest{
+		{Session: "first", Claim: kept}, {Session: "first", Claim: contested}, {Session: "second", Claim: contested},
+	} {
+		if err := node.Claim(t.Context(), request.Session, request.Claim); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sessions, err := node.Sessions(t.Context())
+	if err != nil || !slices.Equal(sessions[0].Claims, []protocol.Claim{kept}) || !slices.Equal(sessions[1].Claims, []protocol.Claim{contested}) {
+		t.Fatalf("sessions = %+v, %v", sessions, err)
+	}
+}
+
 func TestMaintainForgetsEndedProcessesAndOldMessages(t *testing.T) {
 	node := newNode(t, "laptop")
 	for _, session := range []protocol.Session{

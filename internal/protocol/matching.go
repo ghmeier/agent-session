@@ -16,6 +16,12 @@ func (session Session) isOnBranch(work string) bool {
 	return containsWholeWord(strings.ToLower(session.Branch), strings.ToLower(work))
 }
 
+func (session Session) claims(work string) bool {
+	return slices.ContainsFunc(session.Claims, func(claim Claim) bool {
+		return containsWholeWord(strings.ToLower(claim.Branch), strings.ToLower(work))
+	})
+}
+
 func (message Message) Recipient(sessions []Session) (Session, bool) {
 	if IsMailbox(message.Target) {
 		return Session{}, false
@@ -25,7 +31,7 @@ func (message Message) Recipient(sessions []Session) (Session, bool) {
 		if session.ID == message.Target {
 			return session, true
 		}
-		if session.ID != message.From.Session && (session.isOnBranch(message.Target) || session.name(message.Target)) {
+		if session.ID != message.From.Session && (session.claims(message.Target) || session.isOnBranch(message.Target) || session.name(message.Target)) {
 			candidates = append(candidates, session)
 		}
 	}
@@ -34,6 +40,7 @@ func (message Message) Recipient(sessions []Session) (Session, bool) {
 	}
 	return slices.MaxFunc(candidates, func(first, second Session) int {
 		return cmp.Or(
+			prefer(first.claims(message.Target), second.claims(message.Target)),
 			prefer(first.isOnBranch(message.Target), second.isOnBranch(message.Target)),
 			prefer(first.DeviceID == "", second.DeviceID == ""),
 			prefer(first.Repository == message.Repository, second.Repository == message.Repository),

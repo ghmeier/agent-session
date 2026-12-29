@@ -6,7 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -234,5 +238,45 @@ func TestAMessageThatWasPassedOnNamesBothDevices(t *testing.T) {
 
 	if !strings.Contains(passedOn, "on the device vm-2, passed on by the device laptop") || strings.Contains(direct, "passed on") {
 		t.Fatalf("passed on: %s\ndirect: %s", passedOn, direct)
+	}
+}
+
+func checkoutOn(t *testing.T, branch string) (directory string) {
+	t.Helper()
+	directory = t.TempDir()
+	for _, arguments := range [][]string{
+		{"init", "-q", "-b", branch}, {"remote", "add", "origin", "https://github.com/acme/storefront.git"},
+	} {
+		if output, err := exec.Command("git", append([]string{"-C", directory}, arguments...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+	}
+	return directory
+}
+
+func (fixture *fixture) edit(directory, extra string) {
+	fixture.Helper()
+	fixture.run("claude", "PostToolUse", fmt.Sprintf(`,"tool_name":"Edit","tool_input":{"file_path":%q}%s`, directory+"/dates.go", extra))
+}
+
+func TestASessionClaimsTheWorkBranchesItAndItsSubagentsEdit(t *testing.T) {
+	const own, delegated = "issue-12-dates", "issue-30-forms"
+	fixture := newFixture(t)
+	fixture.run("claude", "UserPromptSubmit", "")
+	plans := filepath.Join(t.TempDir(), ".apl")
+	if err := os.Rename(checkoutOn(t, "apl"), plans); err != nil {
+		t.Fatal(err)
+	}
+
+	fixture.edit(checkoutOn(t, own), "")
+	fixture.edit(checkoutOn(t, delegated), `,"agent_id":"helper"`)
+	fixture.edit(checkoutOn(t, "main"), "")
+	fixture.edit(plans, "")
+	fixture.run("claude", "Stop", "")
+
+	sessions, err := fixture.client.Sessions(t.Context())
+	expected := []protocol.Claim{{Repository: "acme/storefront", Branch: delegated}, {Repository: "acme/storefront", Branch: own}}
+	if err != nil || len(sessions) != 1 || !slices.Equal(sessions[0].Claims, expected) {
+		t.Fatalf("sessions = %+v, %v", sessions, err)
 	}
 }

@@ -77,7 +77,7 @@ func printSessions(output io.Writer, sessions []protocol.Session, current string
 		{"AGENT", func(session protocol.Session) string { return session.Agent }},
 		{"REPOSITORY", func(session protocol.Session) string { return cmp.Or(session.Repository, session.Directory) }},
 		{"BRANCH", func(session protocol.Session) string { return session.Branch }},
-		{"WORK", func(session protocol.Session) string { return latestWork(session.Mentions) }},
+		{"WORK", func(session protocol.Session) string { return latestWork(session) }},
 	}
 	if slices.ContainsFunc(sessions, func(session protocol.Session) bool { return session.DeviceID != "" }) {
 		columns = append(columns, column{"DEVICE", deviceOf})
@@ -137,8 +137,12 @@ func age(elapsed time.Duration) string {
 	return fmt.Sprintf("%dd ago", int(elapsed.Hours()/24))
 }
 
-func latestWork(mentions protocol.Mentions) string {
+func latestWork(session protocol.Session) string {
 	var work []string
+	if len(session.Claims) > 0 && session.Claims[0].Branch != session.Branch {
+		work = append(work, session.Claims[0].Branch)
+	}
+	mentions := session.Mentions
 	if len(mentions.PullRequests) > 0 {
 		work = append(work, fmt.Sprintf("%s#%d", mentions.PullRequests[0].Repository, mentions.PullRequests[0].Number))
 	}
@@ -157,16 +161,17 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		return err
 	}
 	type listed struct {
-		ID         string          `json:"id"`
-		Name       string          `json:"name"`
-		Agent      string          `json:"agent"`
-		Directory  string          `json:"directory,omitempty"`
-		Repository string          `json:"repository,omitempty"`
-		Branch     string          `json:"branch,omitempty"`
-		Status     protocol.Status `json:"status"`
-		WaitingFor string          `json:"waiting_for,omitempty"`
-		LastActive time.Time       `json:"last_active"`
-		LastReply  *protocol.Reply `json:"last_reply,omitempty"`
+		ID         string           `json:"id"`
+		Name       string           `json:"name"`
+		Agent      string           `json:"agent"`
+		Directory  string           `json:"directory,omitempty"`
+		Repository string           `json:"repository,omitempty"`
+		Branch     string           `json:"branch,omitempty"`
+		Status     protocol.Status  `json:"status"`
+		WaitingFor string           `json:"waiting_for,omitempty"`
+		LastActive time.Time        `json:"last_active"`
+		LastReply  *protocol.Reply  `json:"last_reply,omitempty"`
+		Claims     []protocol.Claim `json:"claimed_branches,omitempty"`
 		protocol.Mentions
 	}
 	output := struct {
@@ -179,7 +184,7 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		}
 		output.Sessions = append(output.Sessions, listed{
 			ID: session.ID, Name: name, Agent: session.Agent, Directory: session.Directory, Repository: session.Repository, Branch: session.Branch,
-			Status: session.Status, WaitingFor: session.WaitingFor, LastActive: session.LastActive, LastReply: session.LastReply, Mentions: session.Mentions,
+			Status: session.Status, WaitingFor: session.WaitingFor, LastActive: session.LastActive, LastReply: session.LastReply, Claims: session.Claims, Mentions: session.Mentions,
 		})
 	}
 	return json.NewEncoder(ase.output).Encode(output)
