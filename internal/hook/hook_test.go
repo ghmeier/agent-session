@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/node"
@@ -201,6 +202,20 @@ func TestWaitWakesTheSessionWithTheMessage(t *testing.T) {
 	}
 	if status := fixture.status(); status != protocol.StatusBusy {
 		t.Fatalf("status = %s", status)
+	}
+}
+
+func TestWaitDoesNotHoldUpTheEndOfARunThatAProgramStarted(t *testing.T) {
+	fixture := newFixture(t)
+	runner := fixture.runner("claude", "Stop", "")
+	runner.StartedByProgram = true
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	code, err := runner.Wait(ctx)
+
+	if err != nil || code != 0 || ctx.Err() != nil {
+		t.Fatalf("code = %d, %v, waited until the test gave up: %v", code, err, ctx.Err() != nil)
 	}
 }
 
