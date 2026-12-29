@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -30,8 +31,20 @@ func (ase program) answer(ctx context.Context, arguments []string) error {
 	if err := ase.refuseAgents(ctx); err != nil {
 		return err
 	}
+	answer, err := answerFrom(arguments, ase.input)
+	if err != nil {
+		return err
+	}
+	if err := ase.node.AnswerPrompt(ctx, answer); err != nil {
+		return err
+	}
+	fmt.Fprintln(ase.output, "Answered.")
+	return nil
+}
+
+func answerFrom(arguments []string, input io.Reader) (protocol.PromptAnswer, error) {
 	if len(arguments) < 2 {
-		return misused("answer", "answer needs the prompt's id and --allow, --deny or --answers")
+		return protocol.PromptAnswer{}, misused("answer", "answer needs the prompt's id and --allow, --deny or --answers")
 	}
 	answer := protocol.PromptAnswer{Prompt: arguments[0]}
 	choice, rest := arguments[1], arguments[2:]
@@ -39,22 +52,18 @@ func (ase program) answer(ctx context.Context, arguments []string) error {
 	case choice == "--deny":
 		answer.Reason = strings.Join(rest, " ")
 	case len(rest) > 0:
-		return misused("answer", fmt.Sprintf("%s takes nothing after it", choice))
+		return protocol.PromptAnswer{}, misused("answer", fmt.Sprintf("%s takes nothing after it", choice))
 	case choice == "--allow":
 		answer.Allow = true
 	case choice == "--answers":
 		answer.Allow = true
-		if err := json.NewDecoder(ase.input).Decode(&answer.Answers); err != nil {
-			return fmt.Errorf("reading the answers, a JSON object with each question and its answer: %w", err)
+		if err := json.NewDecoder(input).Decode(&answer.Answers); err != nil {
+			return protocol.PromptAnswer{}, fmt.Errorf("reading the answers, a JSON object with each question and its answer: %w", err)
 		}
 	default:
-		return misused("answer", fmt.Sprintf("answer does not take %q", choice))
+		return protocol.PromptAnswer{}, misused("answer", fmt.Sprintf("answer does not take %q", choice))
 	}
-	if err := ase.node.AnswerPrompt(ctx, answer); err != nil {
-		return err
-	}
-	fmt.Fprintln(ase.output, "Answered.")
-	return nil
+	return answer, nil
 }
 
 func (ase program) refuseAgents(ctx context.Context) error {

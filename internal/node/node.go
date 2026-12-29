@@ -156,7 +156,7 @@ func (node *Node) register(session protocol.Session) error {
 	}
 	return node.change(func(state *state) error {
 		session.Device, session.LastActive = node.device, node.now()
-		if session.Status != protocol.StatusBlocked {
+		if session.Status == protocol.StatusIdle {
 			node.releasePrompt(session.ID)
 		}
 		if known := state.session(session.ID); known != nil {

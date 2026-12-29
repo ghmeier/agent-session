@@ -17,24 +17,30 @@ const (
 	promptOpeningTime   = 3 * time.Second
 )
 
+var errPromptClosed = errors.New("that prompt is no longer open")
+
 type heldPrompt struct {
 	protocol.Prompt
-	shown  bool
-	answer chan *protocol.PromptAnswer
+	sessionFile string
+	shown       bool
+	answer      chan *protocol.PromptAnswer
 }
 
 // Claude Code runs the hook of some prompts that it does not show until the hook ends, such as those of a background
 // subagent, and in a run without a terminal it never shows one. Only a prompt that the user can see is held.
 func (node *Node) holdPrompt(ctx context.Context, request protocol.Prompt) (*protocol.PromptAnswer, error) {
 	held := &heldPrompt{Prompt: request, answer: make(chan *protocol.PromptAnswer, 1)}
-	held.ID, held.OpenedAt = strings.ToLower(rand.Text()[:12]), node.now()
+	held.ID = strings.ToLower(rand.Text()[:12])
 	node.mutex.Lock()
 	session := node.state.session(request.Session)
-	if session == nil {
+	replacedByNewer := slices.ContainsFunc(node.prompts, func(other *heldPrompt) bool {
+		return other.Session == request.Session && other.OpenedAt.After(request.OpenedAt)
+	})
+	if session == nil || replacedByNewer {
 		node.mutex.Unlock()
 		return nil, nil
 	}
-	file := session.SessionFile
+	held.sessionFile = session.SessionFile
 	node.releasePrompt(request.Session)
 	node.prompts = append(node.prompts, held)
 	node.mutex.Unlock()
@@ -43,12 +49,14 @@ func (node *Node) holdPrompt(ctx context.Context, request protocol.Prompt) (*pro
 	checks := time.NewTicker(promptCheckInterval)
 	defer checks.Stop()
 	for opening := time.Now(); ; {
-		waiting, known := claudecode.Waiting(file, request.Session)
+		waiting, known := claudecode.Waiting(held.sessionFile, request.Session)
 		node.mutex.Lock()
 		held.shown = waiting || held.shown
 		closed := held.shown && known && !waiting || !held.shown && time.Since(opening) > promptOpeningTime
-		if closed {
-			node.releasePrompt(request.Session)
+		open := slices.Contains(node.prompts, held)
+		if open && (closed || node.state.session(request.Session) == nil) {
+			node.prompts = slices.DeleteFunc(node.prompts, func(other *heldPrompt) bool { return other == held })
+			held.answer <- nil
 		}
 		node.mutex.Unlock()
 		select {
@@ -94,9 +102,12 @@ func (node *Node) answerPrompt(answer protocol.PromptAnswer) error {
 	defer node.mutex.Unlock()
 	index := slices.IndexFunc(node.prompts, func(held *heldPrompt) bool { return held.shown && held.ID == answer.Prompt })
 	if index < 0 {
-		return errors.New("that prompt is no longer open")
+		return errPromptClosed
 	}
 	held := node.prompts[index]
+	if waiting, known := claudecode.Waiting(held.sessionFile, held.Session); known && !waiting {
+		return errPromptClosed
+	}
 	if err := held.Check(answer); err != nil {
 		return err
 	}

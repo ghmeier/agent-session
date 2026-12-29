@@ -240,6 +240,7 @@ func (fixture *fixture) offerPrompt(tool, toolInput string) offeredPrompt {
 	}
 	offered.showStatus("waiting")
 	runner := fixture.runner("claude", "PermissionRequest", fmt.Sprintf(`,"tool_name":%q,"tool_input":%s`, tool, toolInput))
+	runner.InTerminal = true
 	go func() { offered.ended <- runner.Run(fixture.Context()) }()
 	return offered
 }
@@ -304,6 +305,42 @@ func TestAnAnswerFromOutsideDecidesThePromptOfTheSession(t *testing.T) {
 				t.Fatalf("%v, output = %s", err, offered.output.String())
 			}
 		})
+	}
+}
+
+func TestAPromptStaysOpenWhenAnotherToolFinishes(t *testing.T) {
+	offered := newFixture(t).offerPrompt("Bash", `{"command":"make release"}`)
+	prompt := offered.open()
+
+	offered.run("claude", "PostToolUse", "")
+
+	if err := offered.client.AnswerPrompt(t.Context(), protocol.PromptAnswer{Prompt: prompt.ID, Allow: true}); err != nil {
+		t.Error(err)
+	}
+	offered.waitUntilEnded()
+}
+
+func TestThePromptOfAnEndedSessionIsNoLongerOffered(t *testing.T) {
+	offered := newFixture(t).offerPrompt("Bash", `{"command":"make release"}`)
+	offered.open()
+
+	if err := offered.client.End(t.Context(), "one"); err != nil {
+		t.Fatal(err)
+	}
+
+	offered.waitUntilEnded()
+}
+
+func TestTheDialogOfASubagentIsNotHeldBack(t *testing.T) {
+	fixture := newFixture(t)
+	runner := fixture.runner("claude", "PermissionRequest", `,"agent_id":"helper","tool_name":"Bash","tool_input":{}`)
+	runner.InTerminal = true
+	started := time.Now()
+
+	err := runner.Run(t.Context())
+
+	if held := time.Since(started); err != nil || held > 2*time.Second {
+		t.Errorf("held for %s, %v", held, err)
 	}
 }
 

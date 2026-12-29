@@ -84,7 +84,8 @@ background subagents are not there, because they can be answered only in the ter
 `,
 	"answer": `Usage: ase answer <id> --allow | --deny [reason] | --answers
 
-Answers a prompt that ase prompts lists. Only you can do this: it is refused inside an agent session.
+Answers a prompt that ase prompts lists. Only you can do this: it is refused inside an agent
+session, and in a program that was started from one.
 
   --allow     approve the command or the plan, this once
   --deny      refuse it, and tell the session why

@@ -85,6 +85,8 @@ type Runner struct {
 
 	// StartedByProgram is set for claude -p and the Agent SDK. Such a run does not exit while an async hook still runs.
 	StartedByProgram bool
+	// InTerminal is set for Claude Code in a terminal, which shows a prompt while its hook still runs.
+	InTerminal bool
 }
 
 func (runner Runner) Run(ctx context.Context) error {
@@ -95,14 +97,14 @@ func (runner Runner) Run(ctx context.Context) error {
 	if err := runner.handle(ctx, event); err != nil {
 		return err
 	}
-	if event.Event == "PermissionRequest" && runner.Agent == "claude" && event.Subagent == "" && !runner.StartedByProgram {
+	if event.Event == "PermissionRequest" && runner.InTerminal && event.Subagent == "" {
 		return runner.offerPrompt(ctx, event)
 	}
 	return nil
 }
 
 func (runner Runner) offerPrompt(ctx context.Context, event input) error {
-	prompt := protocol.Prompt{Session: event.SessionID, Tool: event.Tool, Input: event.ToolInput}
+	prompt := protocol.Prompt{Session: event.SessionID, Tool: event.Tool, Input: event.ToolInput, OpenedAt: time.Now()}
 	answer, err := runner.Client.HoldPrompt(ctx, prompt)
 	for {
 		if _, lost := errors.AsType[client.ConnectionError](err); !lost || ctx.Err() != nil {

@@ -149,6 +149,7 @@ func runHook(ctx context.Context, node *client.Client, arguments []string) (int,
 		return 1, errors.New("hook needs the agent, claude or codex")
 	}
 	runner := hook.Runner{Client: node, Agent: arguments[0], Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr}
+	runner.InTerminal = runner.Agent == "claude" && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == "cli"
 	runner.StartedByProgram = runner.Agent == "claude" && strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk-")
 	if slices.Contains(arguments, "--wait") {
 		return runner.Wait(untilParentEnds(ctx))
