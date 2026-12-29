@@ -3,10 +3,15 @@ package checkout
 import (
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
+// agent-plan keeps its documents in a checkout of their own.
+const plansDirectory = ".apl"
+
 type Checkout struct {
+	Root       string
 	Repository string
 	Branch     string
 }
@@ -20,7 +25,20 @@ func At(directory string) Checkout {
 	if repository == "" {
 		repository = filepath.Base(root)
 	}
-	return Checkout{Repository: repository, Branch: git(directory, "branch", "--show-current")}
+	return Checkout{Root: root, Repository: repository, Branch: git(directory, "branch", "--show-current")}
+}
+
+var usualDefaultBranches = []string{"main", "master"}
+
+func WorkAt(directory string) (Checkout, bool) {
+	found := At(directory)
+	if found.Branch == "" || filepath.Base(found.Root) == plansDirectory {
+		return Checkout{}, false
+	}
+	if remoteDefault := git(directory, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); remoteDefault != "" {
+		return found, remoteDefault != "origin/"+found.Branch
+	}
+	return found, !slices.Contains(usualDefaultBranches, found.Branch)
 }
 
 func git(directory string, arguments ...string) string {

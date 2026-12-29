@@ -19,6 +19,16 @@ type Reply struct {
 	At   time.Time `json:"at"`
 }
 
+type Claim struct {
+	Repository string `json:"repository"`
+	Branch     string `json:"branch"`
+}
+
+type ClaimRequest struct {
+	Session string `json:"session"`
+	Claim
+}
+
 type Session struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name,omitempty"`
@@ -36,6 +46,7 @@ type Session struct {
 	ProcessID   int       `json:"process_id,omitempty"`
 	ProcessName string    `json:"process_name,omitempty"`
 	SessionFile string    `json:"session_file,omitempty"`
+	Claims      []Claim   `json:"claimed_branches,omitempty"`
 	Mentions
 }
 

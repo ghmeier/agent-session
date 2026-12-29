@@ -15,12 +15,15 @@ func TestRecipientPrefersTheIDThenTheSendersRepositoryThenTheLatest(t *testing.T
 			PullRequests: []PullRequest{{Repository: "acme/storefront", Number: 7}},
 			Documents:    []Document{{File: "plan/2026-12-23-issue-12-dates.md"}, {File: "plan/2026-12-20-issue-30.md"}},
 		}},
+		{ID: "lead", Branch: "main", Repository: "acme/storefront", LastActive: noon.Add(-2 * time.Hour), Claims: []Claim{{Repository: "acme/storefront", Branch: "issue-40-forms"}}},
+		{ID: "reader", Branch: "issue-40-forms", Repository: "acme/storefront", LastActive: noon},
 		{ID: "elsewhere", Branch: "issue-12", Repository: "acme/billing", LastActive: noon.Add(time.Minute)},
 	}
 	tests := []struct{ target, repository, recipient string }{
 		{"older", "acme/storefront", "older"},
 		{"issue-12", "acme/storefront", "newer"},
 		{"issue-12", "acme/other", "elsewhere"},
+		{"issue-40", "acme/storefront", "lead"},
 		{"issue-1", "acme/storefront", ""},
 		{"issue-30", "acme/storefront", "planner"},
 		{".apl/plan/2026-12-20-issue-30.md", "acme/storefront", "planner"},

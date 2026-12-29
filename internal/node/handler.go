@@ -15,6 +15,9 @@ func (node *Node) LocalHandler() http.Handler {
 	handle(mux, "register", func(_ context.Context, session protocol.Session) (nothing, error) {
 		return nothing{}, node.register(session)
 	})
+	handle(mux, "claim", func(_ context.Context, request protocol.ClaimRequest) (nothing, error) {
+		return nothing{}, node.claim(request)
+	})
 	handle(mux, "end", func(_ context.Context, request protocol.EndRequest) (nothing, error) {
 		return nothing{}, node.end(request.Session)
 	})

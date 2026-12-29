@@ -42,6 +42,10 @@ func (client *Client) Register(ctx context.Context, session protocol.Session) er
 	return client.call(ctx, "register", session, nil)
 }
 
+func (client *Client) Claim(ctx context.Context, session string, claim protocol.Claim) error {
+	return client.call(ctx, "claim", protocol.ClaimRequest{Session: session, Claim: claim}, nil)
+}
+
 func (client *Client) End(ctx context.Context, session string) error {
 	return client.call(ctx, "end", protocol.EndRequest{Session: session}, nil)
 }

@@ -28,8 +28,9 @@ without your permission. Running it again changes only what is missing.
 `,
 	"who": `Usage: ase who
 
-Lists the sessions on this device and on paired ones, the most recently active first. WORK shows the latest pull request
-and plan that a session named. You can send to any of those, to its branch, or to its session id.
+Lists the sessions on this device and on paired ones, the most recently active first. WORK shows the branch where a
+session last edited files, if it is another one than BRANCH, and the latest pull request and plan that it named. You can
+send to any of those, to its branch, or to its session id.
 `,
 	"send": `Usage: ase send <work> [message]
 

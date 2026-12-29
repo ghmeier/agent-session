@@ -19,8 +19,8 @@ ase setup
 ```
 
 `ase setup` installs the plugin in Claude Code and Codex, whichever you have, and asks whether each may run `ase` without
-your permission. Codex needs that, because its sandbox blocks `ase` otherwise. Then start a new session. Codex asks you to
-review the plugin's hooks first.
+your permission. Codex needs that, because its sandbox blocks `ase` otherwise. Then start a new session. Codex skips
+the plugin's hooks until you approve them with `/hooks`. Codex 0.180.0 loads them; 0.160.1 does not.
 
 Without Homebrew, download the archive for your machine from the
 [releases](https://github.com/ghmeier/agent-session/releases) and put `ase` and `ase-link` on your `PATH` before you run
@@ -37,7 +37,8 @@ Without Homebrew, download the archive for your machine from the
 
 `<work>` can be a branch or a ticket key in its name, a pull request (`acme/storefront#12` or its address), an
 [agent-plan](https://github.com/ghmeier/agent-plan) document (its file, or a word of its file name), or a session id from
-`ase who`. If several sessions match, one on the branch comes first. A message left off the command line is read from
+`ase who`. If several sessions match, the one that last edited files on the branch comes first, then one
+whose directory is on it. A message left off the command line is read from
 standard input. `ase help <command>` has the rest.
 
 An idle Claude Code session gets a message right away. An idle Codex session gets it with your next prompt.
@@ -64,7 +65,7 @@ ase device join <code>     # on the other
 ```
 
 `ase who`, `send`, and `reply` then cover both. A paired device can see your sessions' name, agent, repository, branch,
-status, the kind of prompt they wait at, last reply, and the pull requests and plans they named, and can message them. To unpair, run `ase device remove <name>` on both.
+status, the kind of prompt they wait at, last reply, the branches they edited files on, and the pull requests and plans they named, and can message them. To unpair, run `ase device remove <name>` on both.
 
 Devices that are paired with the same device also reach each other through it, while it is awake. They see and message
 each other's sessions as if they were paired, and `ase device` shows which device is in between. This goes one device

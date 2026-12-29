@@ -30,6 +30,7 @@ const (
 	mailboxOpenTime = time.Minute
 
 	descriptionLimit = 200
+	claimLimit       = 20
 )
 
 type state struct {
@@ -152,12 +153,35 @@ func (node *Node) register(session protocol.Session) error {
 	return node.change(func(state *state) error {
 		session.Device, session.LastActive = node.device, node.now()
 		if known := state.session(session.ID); known != nil {
-			session.LastReply = known.LastReply
+			session.LastReply, session.Claims = known.LastReply, known.Claims
 			session.Mentions = session.Mentions.After(known.Mentions)
 			*known = session
 			return nil
 		}
 		state.Sessions = append(state.Sessions, session)
+		return nil
+	})
+}
+
+func (node *Node) claim(request protocol.ClaimRequest) error {
+	node.mutex.Lock()
+	session := node.state.session(request.Session)
+	recorded := session == nil || len(session.Claims) > 0 && session.Claims[0] == request.Claim
+	node.mutex.Unlock()
+	if recorded {
+		return nil
+	}
+	return node.change(func(state *state) error {
+		session := state.session(request.Session)
+		if session == nil {
+			return nil
+		}
+		for index := range state.Sessions {
+			holder := &state.Sessions[index]
+			holder.Claims = slices.DeleteFunc(slices.Clone(holder.Claims), func(claim protocol.Claim) bool { return claim == request.Claim })
+		}
+		claims := slices.Insert(session.Claims, 0, request.Claim)
+		session.Claims = claims[:min(len(claims), claimLimit)]
 		return nil
 	})
 }
