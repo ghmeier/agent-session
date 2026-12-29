@@ -50,15 +50,17 @@ refuses an answer to a request that is no longer open.
 1. **Status and names in `ase`.** The session file, the `Interrupt` hook, and `agent`, `directory`, and `waiting_for` in
    `ase list`. Try whether a waiting hook that stays open through a blocked prompt can wake the session after Escape;
    otherwise the message waits for the next prompt, and `ase send` says so.
-2. **`opr` shows blocked sessions.** In `ghmeier/operator`, agreed first with session 7bef2924: read `waiting` as blocked,
-   and show what the session waits for. The first half is one line and does not need step 1.
+2. **`opr` shows blocked sessions.** Session 7bef2924 is making `opr` read `waiting` as blocked, with a test, in
+   `ghmeier/operator` on its branch `share-duplicated-code`. Left for this plan: show what the session waits for, which
+   needs step 1. That branch also changes `provider.go`, `tools.go`, and `chat.go` in `plugins/agentsessions`, so all `opr`
+   work here (steps 2 to 5) starts from `main` after it merges.
 3. **`opr` lists Claude sessions through `ase`.** It keeps reading usage limits from transcripts, and keeps
    `claude agents --json` for when `ase` is not installed. Sessions without the plugin, and background sessions with no
    running process, leave the board.
 4. **Answer questions from `opr`.** `ase answer` and the key in `opr`. First test subagent prompts and several at once.
 5. **Answer plan approvals and permission prompts**, if the user wants them, in the same way.
 
-Steps 1 and 2 are useful alone. Step 4 needs step 1.
+Step 1 is useful alone. The later steps need it.
 
 ## Risks
 
