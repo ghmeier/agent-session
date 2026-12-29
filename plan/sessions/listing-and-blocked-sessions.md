@@ -1,6 +1,6 @@
 ---
 title: Accurate session status, and answering blocked sessions
-status: active
+status: completed
 tags: []
 created: 2026-12-29
 updated: 2026-12-29
