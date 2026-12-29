@@ -69,7 +69,8 @@ For cloud sessions, which run on a new machine each time:
 `,
 	"list": `Usage: ase list
 
-Prints the sessions as JSON. ase who is the readable form.
+Prints the sessions as JSON. ase who is the readable form. For the sessions on this device it includes the last reply,
+the usage limit, and the pull requests worked on. Paired devices do not get those.
 `,
 	"inbox": `Usage: ase inbox @<name>
 

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -743,6 +744,33 @@ func TestAnAnswerToSomeoneOutsideASessionBecomesTheSessionsLastReply(t *testing.
 	sessions, listError := node.Sessions(t.Context())
 	if err != nil || listError != nil || sessions[0].LastReply == nil || !strings.Contains(sessions[0].LastReply.Text, "UTC") {
 		t.Fatalf("%v, %v, %+v", err, listError, sessions)
+	}
+}
+
+func TestTheTextOfASessionsRepliesStaysOnItsDevice(t *testing.T) {
+	const reply = "The customer list is in the export."
+	fabric := newFabric()
+	laptopNode, laptop := fabric.add(t, "laptop")
+	_, desktop := fabric.add(t, "desktop")
+	joinDevices(t, laptop, desktop)
+	transcript := filepath.Join(t.TempDir(), "transcript.jsonl")
+	line := `{"type":"assistant","timestamp":"2026-12-29T09:00:00Z","message":{"content":"` + reply + `"}}` + "\n"
+	if err := os.WriteFile(transcript, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := desktop.Register(t.Context(), protocol.Session{ID: "worker", Agent: "claude", TranscriptFile: transcript}); err != nil {
+		t.Fatal(err)
+	}
+
+	maintain(t, laptopNode)
+
+	own, ownError := desktop.Sessions(t.Context())
+	seen, seenError := laptop.Sessions(t.Context())
+	if ownError != nil || len(own) != 1 || own[0].LastReply == nil || own[0].LastReply.Text != reply {
+		t.Fatalf("on its device = %+v, %v", own, ownError)
+	}
+	if seenError != nil || len(seen) != 1 || seen[0].LastReply != nil || seen[0].TranscriptFile != "" {
+		t.Fatalf("on another device = %+v, %v", seen, seenError)
 	}
 }
 

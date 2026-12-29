@@ -19,6 +19,10 @@ type Reply struct {
 	At   time.Time `json:"at"`
 }
 
+type UsageLimit struct {
+	ResetsAt time.Time `json:"resets_at,omitzero"`
+}
+
 type Claim struct {
 	Repository string `json:"repository"`
 	Branch     string `json:"branch"`
@@ -30,23 +34,26 @@ type ClaimRequest struct {
 }
 
 type Session struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name,omitempty"`
-	Device      string    `json:"device"`
-	DeviceID    string    `json:"device_id,omitempty"`
-	Through     string    `json:"through,omitempty"`
-	Agent       string    `json:"agent"`
-	Directory   string    `json:"directory"`
-	Repository  string    `json:"repository"`
-	Branch      string    `json:"branch"`
-	Status      Status    `json:"status"`
-	WaitingFor  string    `json:"waiting_for,omitempty"`
-	LastActive  time.Time `json:"last_active"`
-	LastReply   *Reply    `json:"last_reply,omitempty"`
-	ProcessID   int       `json:"process_id,omitempty"`
-	ProcessName string    `json:"process_name,omitempty"`
-	SessionFile string    `json:"session_file,omitempty"`
-	Claims      []Claim   `json:"claimed_branches,omitempty"`
+	ID             string        `json:"id"`
+	Name           string        `json:"name,omitempty"`
+	Device         string        `json:"device"`
+	DeviceID       string        `json:"device_id,omitempty"`
+	Through        string        `json:"through,omitempty"`
+	Agent          string        `json:"agent"`
+	Directory      string        `json:"directory"`
+	Repository     string        `json:"repository"`
+	Branch         string        `json:"branch"`
+	Status         Status        `json:"status"`
+	WaitingFor     string        `json:"waiting_for,omitempty"`
+	LastActive     time.Time     `json:"last_active"`
+	LastReply      *Reply        `json:"last_reply,omitempty"`
+	ProcessID      int           `json:"process_id,omitempty"`
+	ProcessName    string        `json:"process_name,omitempty"`
+	SessionFile    string        `json:"session_file,omitempty"`
+	TranscriptFile string        `json:"transcript_file,omitempty"`
+	UsageLimit     *UsageLimit   `json:"usage_limit,omitempty"`
+	WorksOn        []PullRequest `json:"works_on,omitempty"`
+	Claims         []Claim       `json:"claimed_branches,omitempty"`
 	Mentions
 }
 

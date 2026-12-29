@@ -161,17 +161,19 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		return err
 	}
 	type listed struct {
-		ID         string           `json:"id"`
-		Name       string           `json:"name"`
-		Agent      string           `json:"agent"`
-		Directory  string           `json:"directory,omitempty"`
-		Repository string           `json:"repository,omitempty"`
-		Branch     string           `json:"branch,omitempty"`
-		Status     protocol.Status  `json:"status"`
-		WaitingFor string           `json:"waiting_for,omitempty"`
-		LastActive time.Time        `json:"last_active"`
-		LastReply  *protocol.Reply  `json:"last_reply,omitempty"`
-		Claims     []protocol.Claim `json:"claimed_branches,omitempty"`
+		ID         string                 `json:"id"`
+		Name       string                 `json:"name"`
+		Agent      string                 `json:"agent"`
+		Directory  string                 `json:"directory,omitempty"`
+		Repository string                 `json:"repository,omitempty"`
+		Branch     string                 `json:"branch,omitempty"`
+		Status     protocol.Status        `json:"status"`
+		WaitingFor string                 `json:"waiting_for,omitempty"`
+		LastActive time.Time              `json:"last_active"`
+		LastReply  *protocol.Reply        `json:"last_reply,omitempty"`
+		UsageLimit *protocol.UsageLimit   `json:"usage_limit,omitempty"`
+		Claims     []protocol.Claim       `json:"claimed_branches,omitempty"`
+		WorksOn    []protocol.PullRequest `json:"works_on,omitempty"`
 		protocol.Mentions
 	}
 	output := struct {
@@ -184,7 +186,7 @@ func (ase program) list(ctx context.Context, arguments []string) error {
 		}
 		output.Sessions = append(output.Sessions, listed{
 			ID: session.ID, Name: name, Agent: session.Agent, Directory: session.Directory, Repository: session.Repository, Branch: session.Branch,
-			Status: session.Status, WaitingFor: session.WaitingFor, LastActive: session.LastActive, LastReply: session.LastReply, Claims: session.Claims, Mentions: session.Mentions,
+			Status: session.Status, WaitingFor: session.WaitingFor, LastActive: session.LastActive, LastReply: session.LastReply, UsageLimit: session.UsageLimit, Claims: session.Claims, WorksOn: session.WorksOn, Mentions: session.Mentions,
 		})
 	}
 	return json.NewEncoder(ase.output).Encode(output)
