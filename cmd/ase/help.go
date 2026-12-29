@@ -57,10 +57,6 @@ without asking.
 
   --from @<name>   before <to>: send as a program, which reads the answers with ase inbox @<name>
 `,
-	"reply": `Usage: ase reply <id> [message]
-
-The same as ase send message:<id>, for sessions that were told to use it.
-`,
 	"device": `Usage: ase device [command]
 
 Without a command, lists the paired devices, and those that are reached through one of them.
@@ -76,10 +72,6 @@ For cloud sessions, which run on a new machine each time:
   bootstrap                       prepare a fresh cloud machine from ASE_ENROLL, before agent startup
   revoke <env>                    revoke the environment and its devices on this hub and sync to others
   events                          list recent membership changes
-`,
-	"list": `Usage: ase list
-
-The same as ase who --json, for programs that use it.
 `,
 	"inbox": `Usage: ase inbox [@<name>] [--json]
 

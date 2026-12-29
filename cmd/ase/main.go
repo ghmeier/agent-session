@@ -14,7 +14,6 @@ import (
 	"github.com/ghmeier/agent-session/internal/client"
 	"github.com/ghmeier/agent-session/internal/hook"
 	nodeserver "github.com/ghmeier/agent-session/internal/node"
-	"github.com/ghmeier/agent-session/internal/protocol"
 	"github.com/ghmeier/agent-session/internal/setup"
 )
 
@@ -82,38 +81,25 @@ func run(arguments []string) (int, error) {
 	ctx := context.Background()
 	ase := program{node: client.Local(directory), input: os.Stdin, output: os.Stdout}
 	switch command {
+	case "who":
+		err = ase.who(ctx, rest)
+	case "send":
+		err = ase.send(ctx, rest)
+	case "inbox":
+		err = ase.inbox(ctx, rest)
+	case "device":
+		err = ase.device(ctx, rest)
 	case "hook":
 		return runHook(ctx, ase.node, rest)
 	case "node":
 		err = nodeserver.Serve(directory)
 	default:
-		err = ase.run(ctx, command, rest)
+		err = unknownCommand(command)
 	}
 	if err != nil {
 		return 1, err
 	}
 	return 0, nil
-}
-
-func (ase program) run(ctx context.Context, command string, arguments []string) error {
-	switch command {
-	case "who":
-		return ase.who(ctx, arguments)
-	case "list":
-		return ase.who(ctx, append([]string{"--json"}, arguments...))
-	case "send":
-		return ase.send(ctx, arguments)
-	case "inbox":
-		return ase.inbox(ctx, arguments)
-	case "reply":
-		if len(arguments) > 0 {
-			arguments = append([]string{protocol.MessageAddress + arguments[0]}, arguments[1:]...)
-		}
-		return ase.send(ctx, arguments)
-	case "device":
-		return ase.device(ctx, arguments)
-	}
-	return unknownCommand(command)
 }
 
 func runSetup(arguments []string) (int, error) {
