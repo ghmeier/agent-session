@@ -54,6 +54,9 @@ only.
 the dialog stays usable in the terminal. The first answer counts. The node releases the hook when the prompt closes, and
 refuses an answer to a request that is no longer open.
 
+A background subagent's prompt is not held, because holding it hides the prompt in the terminal. `opr` shows that the
+session is blocked, and the user answers it in the terminal. The hook's input has no id for the request, so the node makes one.
+
 **Who may answer.** Only the user, with a key in `opr` after seeing the full request:
 
 - `opr`'s agent gets no tool for it, and an answer never includes "always allow".

@@ -82,7 +82,12 @@ in the terminal, and can still answer it. This worked for a permission prompt, a
 - If the terminal answers first, a later answer from the hook does nothing.
 - The hook is not stopped then: one still ran 27 s later. It has to be released.
 - An `Interrupt` hook cannot wake the session. With the plugin's waiting hook there, the message was taken and never shown.
-- Not tested: a held hook for a subagent's prompt, several prompts at once, sandbox requests, and MCP forms.
+- **A held hook hides a background subagent's prompt in the terminal.** It stayed hidden for the 31 s it was watched, and
+  the session's status said `busy`. When the hook ended without an answer, the prompt appeared and the status became
+  `waiting`. An answer from the hook did work, also for the second of two subagents while the first was still held.
+- Parallel calls of the main session ask one at a time: the second hook ran only after the first prompt was answered.
+- The hook's input has no id for the request. `agent_id` tells subagents apart.
+- Not tested: a foreground subagent, sandbox requests, and MCP forms.
 
 **Answering from outside: Codex**
 
