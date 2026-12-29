@@ -1,17 +1,19 @@
 ---
 title: Accurate session status, and answering blocked sessions
-status: draft
+status: active
 tags: []
 created: 2026-12-29
 updated: 2026-12-29
 ---
 # Accurate session status, and answering blocked sessions
 
-Proposed; the user has not approved it. The evidence is in [[research/sessions/listing-and-blocked-sessions.md]].
+The user approved this on 2026-12-29 and asked for as much session reading as possible in `ase`. The parts marked
+**proposed** came from that request and wait for the user. The evidence is in [[research/sessions/listing-and-blocked-sessions.md]].
 
 ## Goal
 
 - `ase list` is right about each session's status, name, and directory, so `opr` can use it for Claude sessions.
+- `ase` reads sessions; `opr` shows them and acts on them.
 - The user sees in `opr` that a session is blocked and on what, and can answer it there.
 
 ## Not in scope
@@ -26,6 +28,21 @@ Proposed; the user has not approved it. The evidence is in [[research/sessions/l
 status, and kind of waiting from there: `busy` and `shell` become `busy`, and `waiting` becomes `blocked`. The status that
 decides delivery stays as it is. If the file is missing or looks different, the hooks' status is used, as today. The file is
 undocumented, so a test runs against the real program's format.
+
+**What moves to `ase` (proposed).** Both programs now read pull requests, plans, and last replies, each in its own way.
+`ase list` becomes the one source:
+
+| Read by `ase` | Stays in `opr` |
+| --- | --- |
+| name, agent, directory, repository, status, what it waits for | matching sessions to the rows of its boards |
+| usage limit and when it resets | choosing a provider to hand off to |
+| last reply | reply events and the chat |
+| pull requests it opened or pushed to, apart from those it only mentioned | starting sessions, and not starting one twice |
+| the same for Codex, from its session files | |
+
+**Claimed branches (proposed).** A session has one branch today, that of its directory, so a session that works through
+worktrees shows `main`. `ase` would also keep the branches where the session or its subagents edited files, found from the
+edited file's checkout. The session that edited a branch last holds the claim. `ase send <branch>` and `opr` then find it.
 
 **After Escape.** An `Interrupt` hook marks the session idle. It must not receive messages, because it cannot wake the
 session.
@@ -52,13 +69,14 @@ refuses an answer to a request that is no longer open.
    otherwise the message waits for the next prompt, and `ase send` says so.
 2. **`opr` shows what a session waits for.** Needs step 1. `opr` already reads `waiting` as blocked since
    `ghmeier/operator` #128, so work there can start from `main`.
-3. **`opr` lists Claude sessions through `ase`.** It keeps reading usage limits from transcripts, and keeps
-   `claude agents --json` for when `ase` is not installed. Sessions without the plugin, and background sessions with no
-   running process, leave the board.
-4. **Answer questions from `opr`.** `ase answer` and the key in `opr`. First test subagent prompts and several at once.
-5. **Answer plan approvals and permission prompts**, if the user wants them, in the same way.
+3. **`ase` reads the rest (proposed).** Usage limits, last replies, pull requests worked on, claimed branches, and Codex
+   sessions.
+4. **`opr` lists sessions through `ase`.** It drops its own readers for Claude and Codex, if the user agrees that sessions
+   then need `ase`. Sessions without the plugin, and background sessions with no running process, leave the board.
+5. **Answer from `opr`:** questions, plan approvals, and permission prompts. `ase answer` and the key in `opr`. First test
+   subagent prompts and several at once.
 
-Step 1 is useful alone. The later steps need it.
+Step 1 is useful alone. The later steps need it. Step 5 does not need steps 3 and 4.
 
 ## Risks
 
@@ -71,6 +89,6 @@ Step 1 is useful alone. The later steps need it.
 
 For the user:
 
-1. Which kinds may be answered from `opr`? Proposed: questions first, then plan approvals and permission prompts.
-2. Does each answer have to come from the user? Proposed: yes, for every kind.
-3. May sessions without the plugin and stopped background sessions leave the board in step 3? Proposed: yes.
+1. May `opr` need `ase` to show sessions? Until now `ase` was optional there. Proposed: yes, because keeping both means
+   keeping two readers of the same files.
+2. Are claimed branches the branches a session works on, as described above?
