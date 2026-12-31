@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -249,6 +250,30 @@ func TestDevicesAreListedWithTheWayTheyWerePaired(t *testing.T) {
 
 	if pairing(direct) != "a one-time code" || pairing(shared) != "reached through laptop" || pairing(reusable) != "the reusable code" {
 		t.Fatalf("direct %q, shared %q, reusable %q", pairing(direct), pairing(shared), pairing(reusable))
+	}
+}
+
+func TestAnEnvironmentIsMarkedUntilAMachineJoinsWithItsCurrentCode(t *testing.T) {
+	const used, unused, replaced, older = "codex", "claude", "claude-laptop", "claude-old"
+	list := protocol.DeviceList{
+		Environments: []string{used, unused, replaced, older},
+		Events: []protocol.Event{
+			{Action: "created", Environment: replaced},
+			{Action: "enrolled", Environment: replaced},
+			{Action: "revoked", Environment: replaced},
+			{Action: "created", Environment: replaced},
+			{Action: "created", Environment: used},
+			{Action: "enrolled", Environment: used},
+			{Action: "expired", Environment: used},
+			{Action: "synchronized", Environment: unused},
+		},
+	}
+
+	described := describeEnvironments(list)
+
+	const mark = " (no machine has joined yet)"
+	if expected := []string{used, unused + mark, replaced + mark, older}; !slices.Equal(described, expected) {
+		t.Fatalf("described = %q, expected %q", described, expected)
 	}
 }
 
