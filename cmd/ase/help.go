@@ -61,17 +61,26 @@ without asking.
 
 Without a command, lists the paired devices, and those that are reached through one of them.
 
+To pair a computer that you keep, including one that hosts cloud sessions, once:
   invite                print a code that pairs one other device, within 10 minutes
-  join <code>           pair with the device that printed the code
+  join <code>           on the other device: pair with the one that printed the code
   remove <name>         unpair a device
-  relay <url|off>       set the relay that connects devices on different networks
 
-For cloud sessions, which run on a new machine each time:
-  hub <device>                    trust a paired personal device to synchronize enrollment
-  invite --reusable --name <env>  issue a credential once for this environment, for ASE_ENROLL or ASE_JOIN
-  bootstrap                       prepare a fresh cloud machine from ASE_ENROLL, before agent startup
-  revoke <env>                    revoke the environment and its devices on this hub and sync to others
-  events                          list recent membership changes
+Pairing covers every session on both computers. Devices paired with the same computer also reach each other through
+it. So on a computer that you share, everyone who pairs with it can see and message each other's sessions.
+
+To pair cloud sessions that start on a new machine each time, such as Claude Code on the web:
+  invite --reusable --name <env>  print a code to save in that cloud environment's settings. Each new machine pairs
+                                  by itself, and leaves after 24 hours
+  revoke <env>                    stop the code from working, and unpair the machines that used it
+
+To connect devices that are not on the same network or tailnet:
+  relay <url|off>       set the relay that they connect through
+
+Less common, for cloud sessions:
+  hub <device>          let another of your paired devices accept them too, while this one is asleep
+  bootstrap             in a trusted setup script: enroll the machine with the code in ASE_ENROLL
+  events                list recent membership changes
 `,
 	"inbox": `Usage: ase inbox [@<name>] [--json]
 

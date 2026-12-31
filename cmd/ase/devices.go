@@ -23,7 +23,8 @@ func (ase program) device(ctx context.Context, arguments []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(ase.output, "%s\n\nSave this once as a setup-only %s secret. Keep it out of agent environments and cached images.\n"+
+		fmt.Fprintf(ase.output, "%s\n\nThis is for machines that start fresh each time. To pair a computer that you keep, use ase device invite.\n\n"+
+			"Save this once as a setup-only %s secret. Keep it out of agent environments and cached images.\n"+
 			"Only if the provider has no setup-only secrets, as in Claude Code cloud environments, save it as the variable %s instead.\n",
 			invitation.Code, nodeserver.SetupSecret, nodeserver.JoinVariable)
 		return nil
@@ -109,7 +110,7 @@ func (ase program) listDevices(ctx context.Context) error {
 		fmt.Fprintln(ase.output, list.Problem)
 	}
 	if len(list.Environments) > 0 {
-		fmt.Fprintln(ase.output, "Cloud environments:", strings.Join(list.Environments, ", "))
+		fmt.Fprintln(ase.output, "Cloud environments:", strings.Join(describeEnvironments(list), ", "))
 	}
 	if len(list.Devices) == 0 {
 		fmt.Fprintln(ase.output, "\nNo devices are paired. ase device invite prints a code to pair one.")
@@ -134,6 +135,26 @@ func (ase program) listDevices(ctx context.Context) error {
 		fmt.Fprintf(ase.output, "\nNot connected, joined with the reusable code: %s\nThey are forgotten after 7 days without contact.\n", strings.Join(away, ", "))
 	}
 	return nil
+}
+
+func describeEnvironments(list protocol.DeviceList) []string {
+	unjoined := map[string]bool{}
+	for _, event := range list.Events {
+		switch event.Action {
+		case "created", "synchronized":
+			unjoined[event.Environment] = true
+		case "enrolled":
+			unjoined[event.Environment] = false
+		}
+	}
+	var described []string
+	for _, name := range list.Environments {
+		if unjoined[name] {
+			name += " (no machine has joined yet)"
+		}
+		described = append(described, name)
+	}
+	return described
 }
 
 func reachability(device protocol.Device) string {
