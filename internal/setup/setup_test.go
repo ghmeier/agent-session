@@ -380,3 +380,31 @@ func TestSetupReportsAnotherVersionOnPath(t *testing.T) {
 		t.Errorf("setup says\n%s", output)
 	}
 }
+
+func TestPortableSetup(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	m := newMachine(t, "pi", "agy")
+	hooks := filepath.Join(home, ".gemini/config/hooks.json")
+	extension := filepath.Join(home, ".pi/agent/extensions/agent-session.ts")
+	m.write(hooks, `{"agent-plan":{"Stop":[]}}`)
+	if ok, _ := m.run(Setup{CheckOnly: true}, ""); ok {
+		t.Fatal("missing hooks passed check")
+	}
+	if _, err := os.Stat(extension); !os.IsNotExist(err) {
+		t.Fatal("check wrote extension")
+	}
+	for _, check := range []bool{false, true} {
+		if ok, out := m.run(Setup{CheckOnly: check}, ""); !ok {
+			t.Fatal(out)
+		}
+	}
+	if !strings.Contains(m.read(extension), "session_start") || !strings.Contains(m.read(hooks), "agent-plan") || !strings.Contains(m.read(hooks), "ase hook antigravity") {
+		t.Fatal(m.read(hooks))
+	}
+	m.write(extension, "custom")
+	if ok, _ := m.run(Setup{}, ""); ok || m.read(extension) != "custom" {
+		t.Fatal("overwrote user extension")
+	}
+}

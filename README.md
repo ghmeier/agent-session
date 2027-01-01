@@ -6,7 +6,7 @@
 ase send issue-12 "The API now returns dates in UTC."
 ```
 
-The Claude Code or Codex session on a branch that names `issue-12` gets the message. If there is none yet, the message
+The session on a branch that names `issue-12` gets the message. If there is none yet, the message
 waits up to 7 days for one.
 
 ## Install
@@ -26,6 +26,19 @@ Without Homebrew, download the archive for your machine from the
 [releases](https://github.com/ghmeier/agent-session/releases) and put `ase` and `ase-link` on your `PATH` before you run
 `ase setup`. If something does not work, `ase setup --check` shows what is missing.
 
+### Pi and Antigravity
+
+When `pi` or `agy` is on your PATH, `ase setup` installs the Pi extension in
+`~/.pi/agent/extensions/` (or under `PI_CODING_AGENT_DIR`) or adds an `agent-session` entry to
+`~/.gemini/config/hooks.json`. Restart the harness. Run `ase who` to see the registered session.
+Use `ase setup --check` to verify the files without changing them. Setup leaves custom versions alone.
+
+Pi checks for mail before a prompt and after tools. Antigravity checks before each model invocation.
+Pi also reports the last reply from its saved session. Permission questions and usage limits depend on the
+harness and are unavailable for these two.
+
+For another harness, run `ase hook <agent>` from its lifecycle callbacks. See `ase help hook` for the JSON format.
+
 ## Usage
 
 | Command | What it does |
@@ -43,7 +56,7 @@ command without asking. If several sessions match, the one that last edited file
 whose directory is on it. A message left off the command line is read from
 standard input. `ase help <command>` has the rest.
 
-An idle Claude Code session gets a message right away. An idle Codex session gets it with your next prompt.
+An idle Claude Code session gets a message right away. An idle Codex, Pi or Antigravity session gets it with your next prompt.
 
 ### Programs
 

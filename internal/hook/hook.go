@@ -56,10 +56,19 @@ var patchedFilePattern = regexp.MustCompile(`(?m)^\*\*\* (?:(?:Add|Update|Delete
 func (event input) editedFiles() []string {
 	var edited struct {
 		File  string `json:"file_path"`
+		Path  string `json:"path"`
 		Patch string `json:"command"`
 	}
 	json.Unmarshal(event.ToolInput, &edited)
 	switch event.Tool {
+	case "edit", "write":
+		if edited.Path == "" {
+			return nil
+		}
+		if filepath.IsAbs(edited.Path) {
+			return []string{edited.Path}
+		}
+		return []string{filepath.Join(event.Directory, edited.Path)}
 	case "Edit", "Write":
 		return []string{edited.File}
 	case "apply_patch":
@@ -96,6 +105,9 @@ func (runner Runner) Run(ctx context.Context) error {
 	}
 	if err := runner.handle(ctx, event); err != nil {
 		return err
+	}
+	if runner.Agent == "antigravity" && event.Event != "SessionStart" && event.Event != "UserPromptSubmit" {
+		return json.NewEncoder(runner.Output).Encode(struct{}{})
 	}
 	if event.Event == "PermissionRequest" && runner.InTerminal && event.Subagent == "" {
 		return runner.askOutside(ctx, event)
@@ -242,7 +254,22 @@ func (runner Runner) Wait(ctx context.Context) (int, error) {
 
 func (runner Runner) read() (input, error) {
 	var event input
-	if err := json.NewDecoder(runner.Input).Decode(&event); err != nil {
+	if runner.Agent == "antigravity" {
+		var native struct{ HookEventName, ConversationID, RootConversationID, Cwd, LastUserInput string }
+		if err := json.NewDecoder(runner.Input).Decode(&native); err != nil {
+			return input{}, err
+		}
+		if native.RootConversationID != "" && native.RootConversationID != native.ConversationID {
+			return input{SessionID: native.RootConversationID}, nil
+		}
+		event = input{SessionID: native.ConversationID, Directory: native.Cwd, Event: native.HookEventName, Prompt: native.LastUserInput}
+		switch event.Event {
+		case "PreInvocation":
+			event.Event = "UserPromptSubmit"
+		case "Stop":
+			event.Event = "Interrupt"
+		}
+	} else if err := json.NewDecoder(runner.Input).Decode(&event); err != nil {
 		return input{}, fmt.Errorf("reading the hook's input: %w", err)
 	}
 	if event.SessionID == "" {
@@ -283,7 +310,13 @@ func (runner Runner) addContext(ctx context.Context, event input) error {
 	opening += runner.mailboxIntroduction(ctx, event.SessionID, start)
 	text := strings.TrimSpace(opening + "\n\n" + Render(messages))
 	if text == "" {
+		if runner.Agent == "antigravity" {
+			return json.NewEncoder(runner.Output).Encode(struct{}{})
+		}
 		return nil
+	}
+	if runner.Agent == "antigravity" {
+		return json.NewEncoder(runner.Output).Encode(map[string]any{"injectSteps": []map[string]string{{"userMessage": text}}})
 	}
 	return json.NewEncoder(runner.Output).Encode(map[string]any{
 		"hookSpecificOutput": map[string]string{"hookEventName": event.Event, "additionalContext": text},

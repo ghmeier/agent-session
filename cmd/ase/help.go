@@ -8,7 +8,7 @@ import (
 
 const usage = `ase lets agent sessions message each other by the work they are on.
 
-  ase setup                   set up Claude Code and Codex, or see what is missing with --check
+  ase setup                   set up supported agents, or see what is missing with --check
   ase who                     list the sessions and mailboxes that you can send to
   ase inbox                   list what your sessions wait for you to answer
   ase send <to> [message]     send to the session on a branch, ticket key, pull request, or plan, or answer a message
@@ -21,7 +21,7 @@ var details = map[string]string{
 	"setup": `Usage: ase setup [--yes | --check]
 
 Installs the agent-session plugin in Claude Code and Codex, whichever you have, and asks whether each may run ase
-without your permission. Running it again changes only what is missing.
+without your permission. Also installs Pi and Antigravity hooks when pi or agy is present. Running it again changes only what is missing.
 
   --yes     agree to those permissions without being asked, for scripts
   --check   change nothing, and exit with 1 if something is missing
@@ -92,9 +92,17 @@ least once a minute, new sessions are told that they can write to it.
 
   --json   print the questions in the same form as a program's messages
 `,
-	"hook": `Usage: ase hook <claude|codex> [--wait]
+	"hook": `Usage: ase hook <agent> [--wait]
 
-Handles an agent's hook. The plugin runs this.
+Pass a lowercase agent name and one JSON object on stdin for each event, for example:
+  {"hook_event_name":"SessionStart","session_id":"unique-id","cwd":"/path/to/repo"}
+
+Use a stable, unique session_id. Run the command as a child of the session process.
+SessionStart, UserPromptSubmit (with prompt) and PostToolUse return any pending text in
+hookSpecificOutput.additionalContext. Add it to the conversation. Interrupt marks the session
+idle without reading mail. Stop can instead return decision "block" with a reason to continue.
+SessionEnd removes the session. The antigravity adapter uses native Antigravity payloads.
+--wait is for Claude Code's asynchronous wake hook.
 `,
 	"node": `Usage: ase node
 
