@@ -116,3 +116,12 @@ func TestAClaudeSessionWorksOnThePullRequestsItLinkedLatestFirst(t *testing.T) {
 		t.Fatalf("works on = %+v", session.WorksOn)
 	}
 }
+
+func TestPiReply(t *testing.T) {
+	f := follow(t, "pi")
+	f.write(`{"type":"message","timestamp":"2026-12-29T09:00:00Z","message":{"role":"assistant","stopReason":"stop","content":[{"type":"thinking","thinking":"private"},{"type":"text","text":"done"}]}}
+`)
+	if reply := f.described(start).LastReply; reply == nil || reply.Text != "done" {
+		t.Fatal(reply)
+	}
+}

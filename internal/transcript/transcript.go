@@ -31,7 +31,7 @@ type content struct {
 	rates     []*codexRate
 }
 
-var recorders = map[string]func(line []byte, content *content){"claude": recordClaude, "codex": recordCodex}
+var recorders = map[string]func(line []byte, content *content){"claude": recordClaude, "codex": recordCodex, "pi": recordPi}
 
 func (reader *Reader) Describe(sessions []protocol.Session, now time.Time) {
 	reader.mutex.Lock()

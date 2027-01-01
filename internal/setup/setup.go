@@ -61,8 +61,18 @@ func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
 			nextSteps = append(nextSteps, agent.nextStep)
 		}
 	}
+	for _, harness := range []struct{ name, program string }{{"Pi", "pi"}, {"Antigravity", "agy"}} {
+		if _, err := exec.LookPath(harness.program); err != nil {
+			continue
+		}
+		found++
+		fmt.Fprintln(setup.Output, harness.name)
+		if err := setup.prepareHooks(harness.program); err != nil {
+			setup.missing("%v", err)
+		}
+	}
 	if found == 0 {
-		return false, errors.New("neither claude nor codex is on your PATH; install one, then run ase setup again")
+		return false, errors.New("none of claude, codex, pi or agy is on your PATH; install one, then run ase setup again")
 	}
 	fmt.Fprintln(setup.Output, "ase")
 	if err := setup.checkPrograms(ctx); err != nil {

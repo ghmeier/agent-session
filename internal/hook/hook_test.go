@@ -480,3 +480,42 @@ func TestASessionClaimsTheWorkBranchesItAndItsSubagentsEdit(t *testing.T) {
 		t.Fatalf("sessions = %+v, %v", sessions, err)
 	}
 }
+
+func TestAntigravityReceivesQueuedMessages(t *testing.T) {
+	f := newFixture(t)
+	dir := t.TempDir()
+	run := func(event string) {
+		f.output.Reset()
+		r := f.runner("antigravity", event, "")
+		r.Input = strings.NewReader(fmt.Sprintf(`{"conversationId":"one","cwd":%q,"hookEventName":%q}`, dir, event))
+		if err := r.Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("SessionStart")
+	f.send("queued update")
+	run("PreInvocation")
+	if f.status() != protocol.StatusBusy || !strings.Contains(f.output.String(), "injectSteps") || !strings.Contains(f.output.String(), "queued update") {
+		t.Fatal(f.output.String())
+	}
+	run("Stop")
+	if f.status() != protocol.StatusIdle {
+		t.Fatal(f.status())
+	}
+}
+
+func TestPortableHook(t *testing.T) {
+	for _, name := range []string{"pi", "another-cli"} {
+		f := newFixture(t)
+		f.run(name, "SessionStart", "")
+		f.send("hello")
+		f.run(name, "UserPromptSubmit", "")
+		if !strings.Contains(f.output.String(), "hello") {
+			t.Fatal(f.output.String())
+		}
+		f.run(name, "SessionEnd", "")
+		if sessions, err := f.client.Sessions(t.Context()); err != nil || len(sessions) != 0 {
+			t.Fatal(sessions, err)
+		}
+	}
+}

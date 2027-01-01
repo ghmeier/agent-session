@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -136,9 +137,11 @@ func currentVersion() string {
 	return "unknown"
 }
 
+var agentName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
 func runHook(ctx context.Context, node *client.Client, arguments []string) (int, error) {
-	if len(arguments) == 0 || !slices.Contains([]string{"claude", "codex"}, arguments[0]) {
-		return 1, errors.New("hook needs the agent, claude or codex")
+	if len(arguments) == 0 || !agentName.MatchString(arguments[0]) {
+		return 1, errors.New("hook needs an agent name, such as pi or antigravity")
 	}
 	runner := hook.Runner{Client: node, Agent: arguments[0], Input: os.Stdin, Output: os.Stdout, Errors: os.Stderr}
 	runner.InTerminal = runner.Agent == "claude" && os.Getenv("CLAUDE_CODE_ENTRYPOINT") == "cli"

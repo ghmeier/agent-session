@@ -291,7 +291,7 @@ func whenRead(recipient protocol.Session) string {
 		return "It is busy, and reads the message after its current step."
 	case recipient.Status == protocol.StatusBlocked:
 		return "It is waiting for the user's answer, and reads the message after that."
-	case recipient.Agent == "codex":
+	case recipient.Agent != "claude":
 		return "It is idle, and reads the message with the user's next prompt."
 	}
 	return "It is idle, and wakes up to read the message."
