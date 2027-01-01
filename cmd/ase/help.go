@@ -132,13 +132,6 @@ func misused(command, problem string) error {
 	return fmt.Errorf("%s\n%s\nase help %s explains it", problem, usage, command)
 }
 
-func withoutArguments(command string, arguments []string) error {
-	if len(arguments) > 0 {
-		return misused(command, fmt.Sprintf("%s does not take %q", command, strings.Join(arguments, " ")))
-	}
-	return nil
-}
-
 func optionsOf(command string, arguments []string, known ...string) (map[string]bool, error) {
 	given := map[string]bool{}
 	for _, argument := range arguments {

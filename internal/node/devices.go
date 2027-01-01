@@ -115,9 +115,9 @@ func (node *Node) listDevices() protocol.DeviceList {
 	if node.ticket != nil && !node.now().Before(node.ticket.Proof.Expires()) {
 		list.Problem = "This machine's cloud membership has expired. Start a fresh machine to join again."
 	}
-	for _, g := range node.state.Grants {
-		if !g.Revoked {
-			list.Environments = append(list.Environments, g.Name)
+	for _, grant := range node.state.Grants {
+		if !grant.Revoked {
+			list.Environments = append(list.Environments, grant.Name)
 		}
 	}
 	for _, device := range node.state.Devices {
@@ -340,10 +340,6 @@ func (node *Node) pair(id string, request protocol.PairRequest) (protocol.PairAn
 }
 
 func (node *Node) addDevice(device Device) (name string, err error) {
-	device.Name = oneLine(device.Name, nameLimit)
-	if device.Name == "" {
-		device.Name = "device"
-	}
 	err = node.change(func(state *state) error {
 		if known := state.device(withID(device.ID)); known != nil && (known.Enrollment != "" || known.Hub) {
 			return errors.New("remove this device before pairing it again")
@@ -375,9 +371,9 @@ func (node *Node) removeDevice(name string) error {
 		}
 		removedID := device.ID
 		if device.Hub {
-			for i, g := range state.Grants {
-				if slices.Contains(g.Hubs, removedID) {
-					node.revokeGrant(&state.Grants[i])
+			for index, grant := range state.Grants {
+				if slices.Contains(grant.Hubs, removedID) {
+					node.revokeGrant(&state.Grants[index])
 				}
 			}
 		}

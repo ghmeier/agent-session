@@ -17,5 +17,9 @@ for platform in ${*:-linux_amd64 linux_arm64 darwin_amd64 darwin_arm64}; do
 	linux_arm64) build "$platform" aarch64-unknown-linux-gnu .2.28 ;;
 	darwin_amd64) build "$platform" x86_64-apple-darwin ;;
 	darwin_arm64) build "$platform" aarch64-apple-darwin ;;
+	*)
+		echo "unknown platform: $platform" >&2
+		exit 1
+		;;
 	esac
 done

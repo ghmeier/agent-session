@@ -30,7 +30,6 @@ type Setup struct {
 
 	answers    *bufio.Reader
 	incomplete bool
-	installed  bool
 }
 
 func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
@@ -43,8 +42,7 @@ func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
 		}
 		found++
 		fmt.Fprintln(setup.Output, agent.name)
-		setup.installed = false
-		pluginError := setup.preparePlugin(ctx, agent)
+		installed, pluginError := setup.preparePlugin(ctx, agent)
 		if errors.Is(pluginError, errInterrupted) {
 			return false, pluginError
 		}
@@ -57,7 +55,7 @@ func (setup *Setup) Run(ctx context.Context) (complete bool, err error) {
 				setup.missing("%v", err)
 			}
 		}
-		if setup.installed {
+		if installed {
 			nextSteps = append(nextSteps, agent.nextStep)
 		}
 	}
@@ -104,42 +102,42 @@ func (setup *Setup) line(mark, format string, values ...any) {
 	fmt.Fprintf(setup.Output, "  %s %s\n", mark, fmt.Sprintf(format, values...))
 }
 
-func (setup *Setup) preparePlugin(ctx context.Context, agent agent) error {
+func (setup *Setup) preparePlugin(ctx context.Context, agent agent) (installed bool, err error) {
 	state, err := agent.plugin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if state == pluginMissing && !setup.CheckOnly {
 		if err := install(ctx, agent); err != nil {
-			return err
+			return false, err
 		}
 		if state, err = agent.plugin(); err != nil {
-			return err
+			return false, err
 		}
-		setup.installed = state == pluginOn
+		installed = state == pluginOn
 	}
 	switch state {
 	case pluginOn:
 		setup.good("The plugin is installed.")
 		if agent.hooks != nil {
-			setup.checkHooks(ctx, agent)
+			setup.checkHooks(ctx, agent, installed)
 		}
 	case pluginOff:
 		setup.missing("The plugin is turned off. To turn it on: %s", agent.turnOn)
 	default:
 		setup.missing("The plugin is not installed.")
 	}
-	return nil
+	return installed, nil
 }
 
-func (setup *Setup) checkHooks(ctx context.Context, agent agent) {
+func (setup *Setup) checkHooks(ctx context.Context, agent agent, installed bool) {
 	state, err := agent.hooks(ctx)
 	switch {
 	case err != nil:
 		setup.note("Whether %s runs the plugin's hooks is not known: %v", agent.name, err)
 	case state == hooksNotLoaded:
 		setup.missing("This version of %s does not load the plugin's hooks, so ase does not see its sessions. Update %s.", agent.name, agent.name)
-	case state == hooksSkipped && !setup.installed:
+	case state == hooksSkipped && !installed:
 		setup.missing("%s skips hooks of the plugin until you approve them. Type /hooks in %s to do that.", agent.name, agent.name)
 	}
 }

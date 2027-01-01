@@ -16,6 +16,7 @@ import (
 
 const (
 	SetupSecret = "ASE_ENROLL"
+	keyFile     = "device.key"
 	ticketFile  = "cloud.json"
 )
 
@@ -51,7 +52,7 @@ func Bootstrap(directory, code string) error {
 		return err
 	}
 	defer os.RemoveAll(staging)
-	if err := os.WriteFile(filepath.Join(staging, "device.key"), key, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(staging, keyFile), key, 0600); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(staging, ticketFile), ticket, 0600); err != nil {
@@ -90,7 +91,7 @@ func enrollAtStart(directory, code string) error {
 	if _, err := os.Lstat(filepath.Join(directory, ticketFile)); err == nil {
 		return nil
 	}
-	for _, name := range []string{"device.key", "state.json"} {
+	for _, name := range []string{keyFile, "state.json"} {
 		if _, err := os.Lstat(filepath.Join(directory, name)); !errors.Is(err, os.ErrNotExist) {
 			return errors.New("this machine already has a device identity or state, so it was not enrolled; start a fresh one")
 		}
@@ -103,10 +104,10 @@ func enrollAtStart(directory, code string) error {
 	// instead of continuing under an identity that never enrolled.
 	path := filepath.Join(directory, ticketFile)
 	if err = os.WriteFile(path, ticket, 0600); err == nil {
-		err = os.WriteFile(filepath.Join(directory, "device.key"), key, 0600)
+		err = os.WriteFile(filepath.Join(directory, keyFile), key, 0600)
 	}
 	if err != nil {
-		os.Remove(filepath.Join(directory, "device.key"))
+		os.Remove(filepath.Join(directory, keyFile))
 		os.Remove(path)
 	}
 	return err
@@ -127,7 +128,7 @@ func readTicket(directory string) (*enrollment.Ticket, error) {
 	}
 	// ase-link generates a new identity if device.key is missing. A ticket
 	// must only ever be used with the exact key created during bootstrap.
-	key, err := os.ReadFile(filepath.Join(directory, "device.key"))
+	key, err := os.ReadFile(filepath.Join(directory, keyFile))
 	if err != nil {
 		return nil, err
 	}

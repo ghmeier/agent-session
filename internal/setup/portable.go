@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,7 +32,7 @@ func (setup *Setup) prepareHooks(program string) error {
 	}
 	path := filepath.Join(home, ".gemini/config/hooks.json")
 	data, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	hooks, err := parseObject(data)
@@ -46,7 +48,11 @@ func (setup *Setup) prepareHooks(program string) error {
 	if err := hooks.read("agent-session", &current); err != nil {
 		return leftAlone(path, err.Error())
 	}
-	return setup.installHooks(path, hooks.get("agent-session") != nil, reflect.DeepEqual(current, entry), hooks.with("agent-session", wanted).encode())
+	content, err := hooks.with("agent-session", wanted).indented()
+	if err != nil {
+		return err
+	}
+	return setup.installHooks(path, hooks.get("agent-session") != nil, reflect.DeepEqual(current, entry), content)
 }
 
 const seal = "// Installed by ase setup, which updates this file as long as you do not edit it: "

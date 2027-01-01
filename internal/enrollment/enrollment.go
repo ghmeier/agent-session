@@ -44,12 +44,12 @@ type Grant struct {
 	Revoked bool     `json:"revoked,omitempty"`
 }
 
-func (g Grant) Valid() bool {
-	if ValidateName(g.Name) != nil || !validID.MatchString(g.Key) || len(g.Hubs) == 0 || len(g.Hubs) > 32 {
+func (grant Grant) Valid() bool {
+	if ValidateName(grant.Name) != nil || !validID.MatchString(grant.Key) || len(grant.Hubs) == 0 || len(grant.Hubs) > 32 {
 		return false
 	}
-	for i, id := range g.Hubs {
-		if !validID.MatchString(id) || slices.Contains(g.Hubs[:i], id) {
+	for index, id := range grant.Hubs {
+		if !validID.MatchString(id) || slices.Contains(grant.Hubs[:index], id) {
 			return false
 		}
 	}
@@ -75,12 +75,12 @@ func Issue(name string, places Places, hubs []string) (Grant, string, error) {
 	if err != nil {
 		return Grant{}, "", err
 	}
-	g := Grant{Name: name, Key: hex.EncodeToString(public), Hubs: hubs}
-	if !g.Valid() {
+	grant := Grant{Name: name, Key: hex.EncodeToString(public), Hubs: hubs}
+	if !grant.Valid() {
 		return Grant{}, "", errors.New("use a name of 1–40 letters, digits, underscores or hyphens and at most 32 hubs")
 	}
-	data, err := json.Marshal(credential{g, places, private.Seed()})
-	return g, prefix + base64.RawURLEncoding.EncodeToString(data), err
+	data, err := json.Marshal(credential{grant, places, private.Seed()})
+	return grant, prefix + base64.RawURLEncoding.EncodeToString(data), err
 }
 
 type Proof struct {
@@ -89,19 +89,19 @@ type Proof struct {
 	Signature []byte `json:"signature"`
 }
 
-func (p Proof) Expires() time.Time { return time.Unix(p.Issued, 0).UTC().Add(Lifetime) }
+func (proof Proof) Expires() time.Time { return time.Unix(proof.Issued, 0).UTC().Add(Lifetime) }
 
-func (p Proof) message(device string) []byte {
-	return []byte(fmt.Sprintf("ase-cloud-v1\n%s\n%s\n%d", p.Key, device, p.Issued))
+func (proof Proof) message(device string) []byte {
+	return []byte(fmt.Sprintf("ase-cloud-v1\n%s\n%s\n%d", proof.Key, device, proof.Issued))
 }
 
-func (g Grant) Accepts(hub, device string, p Proof, now time.Time) bool {
-	if g.Revoked || g.Key != p.Key || !g.Valid() || !slices.Contains(g.Hubs, hub) || !validID.MatchString(device) ||
-		p.Issued > now.Add(time.Minute).Unix() || p.Issued <= now.Add(-Lifetime).Unix() {
+func (grant Grant) Accepts(hub, device string, proof Proof, now time.Time) bool {
+	if grant.Revoked || grant.Key != proof.Key || !grant.Valid() || !slices.Contains(grant.Hubs, hub) || !validID.MatchString(device) ||
+		proof.Issued > now.Add(time.Minute).Unix() || proof.Issued <= now.Add(-Lifetime).Unix() {
 		return false
 	}
-	key, _ := hex.DecodeString(g.Key)
-	return ed25519.Verify(key, p.message(device), p.Signature)
+	key, _ := hex.DecodeString(grant.Key)
+	return ed25519.Verify(key, proof.message(device), proof.Signature)
 }
 
 // Ticket is all that remains on the machine besides its own transport key.
@@ -118,15 +118,15 @@ func Prepare(code, device string, now time.Time) (Ticket, error) {
 		return Ticket{}, errInvalid
 	}
 	data, err := base64.RawURLEncoding.DecodeString(encoded)
-	var c credential
-	if err != nil || json.Unmarshal(data, &c) != nil || !c.Grant.Valid() || c.Grant.Revoked || len(c.Seed) != ed25519.SeedSize {
+	var parsed credential
+	if err != nil || json.Unmarshal(data, &parsed) != nil || !parsed.Grant.Valid() || parsed.Grant.Revoked || len(parsed.Seed) != ed25519.SeedSize {
 		return Ticket{}, errInvalid
 	}
-	key := ed25519.NewKeyFromSeed(c.Seed)
-	if hex.EncodeToString(key.Public().(ed25519.PublicKey)) != c.Grant.Key {
+	key := ed25519.NewKeyFromSeed(parsed.Seed)
+	if hex.EncodeToString(key.Public().(ed25519.PublicKey)) != parsed.Grant.Key {
 		return Ticket{}, errInvalid
 	}
-	proof := Proof{Key: c.Grant.Key, Issued: now.Unix()}
+	proof := Proof{Key: parsed.Grant.Key, Issued: now.Unix()}
 	proof.Signature = ed25519.Sign(key, proof.message(device))
-	return Ticket{c.Grant, c.Places, device, proof}, nil
+	return Ticket{parsed.Grant, parsed.Places, device, proof}, nil
 }

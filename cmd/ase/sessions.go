@@ -310,13 +310,20 @@ func currentSession(sessions []protocol.Session) (current protocol.Session, foun
 		return protocol.Session{}, false, err
 	}
 	for _, ancestor := range table.Ancestors(os.Getpid()) {
-		inProcess := slices.DeleteFunc(slices.Clone(sessions), func(session protocol.Session) bool { return session.ProcessID != ancestor.ID })
-		if len(inProcess) == 0 {
-			continue
+		var found protocol.Session
+		matched := false
+		for _, session := range sessions {
+			if session.ProcessID != ancestor.ID {
+				continue
+			}
+			// Codex runs the sessions of several terminals in one process.
+			if !matched || session.ID == os.Getenv("CODEX_SESSION_ID") {
+				found, matched = session, true
+			}
 		}
-		// Codex runs the sessions of several terminals in one process.
-		named := slices.IndexFunc(inProcess, func(session protocol.Session) bool { return session.ID == os.Getenv("CODEX_SESSION_ID") })
-		return inProcess[max(named, 0)], true, nil
+		if matched {
+			return found, true, nil
+		}
 	}
 	return protocol.Session{}, false, nil
 }

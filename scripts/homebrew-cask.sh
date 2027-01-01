@@ -65,7 +65,7 @@ cat <<'CASK'
   zap :not_required
 
   caveats <<~'EOS'
-    To set up Claude Code and Codex, run:
+    To set up Claude Code, Codex, Pi and Antigravity, run:
       ase setup
   EOS
 end

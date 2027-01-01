@@ -24,7 +24,7 @@ func refuseAgents(sessions []protocol.Session) error {
 	}
 	for _, ancestor := range table.Ancestors(os.Getpid()) {
 		isSession := slices.ContainsFunc(sessions, func(session protocol.Session) bool { return session.ProcessID == ancestor.ID })
-		if isSession || ancestor.Name == "claude" || ancestor.Name == "codex" {
+		if isSession || slices.Contains([]string{"claude", "codex", "pi", "agy"}, ancestor.Name) {
 			return errAnsweredByAgent
 		}
 	}

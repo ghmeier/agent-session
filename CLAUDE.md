@@ -2,7 +2,7 @@
 
 ## What this is
 
-`ase` lets agent sessions (Claude Code, Codex) message each other by the work they are on. It is a Go
+`ase` lets agent sessions (Claude Code, Codex, Pi, Antigravity) message each other by the work they are on. It is a Go
 command-line program and a background node per machine. `link/` is `ase-link`, a Rust connector built on iroh
 that the node starts to reach paired devices. Releases ship `ase` and `ase-link` together.
 
