@@ -45,8 +45,8 @@ func (ase program) device(ctx context.Context, arguments []string) error {
 		if err != nil {
 			return err
 		}
-		for _, e := range list.Events {
-			fmt.Fprintf(ase.output, "%s  %s  %s  %s\n", e.At.Format(time.RFC3339), e.Action, e.Environment, e.Device)
+		for _, event := range list.Events {
+			fmt.Fprintf(ase.output, "%s  %s  %s  %s\n", event.At.Format(time.RFC3339), event.Action, event.Environment, event.Device)
 		}
 		return nil
 	case slices.Equal(arguments, []string{"invite", "--reusable"}):

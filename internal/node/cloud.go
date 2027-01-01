@@ -21,66 +21,68 @@ const (
 
 var errCloud = errors.New("cloud membership refused or expired")
 
-func (d Device) expired(now time.Time) bool { return !d.Expires.IsZero() && !now.Before(d.Expires) }
+func (device Device) expired(now time.Time) bool {
+	return !device.Expires.IsZero() && !now.Before(device.Expires)
+}
 
 // The following state lookups run under node.mutex. Check the deadline at use,
 // even between maintenance passes and on connections opened before expiration.
 func (node *Node) active(id string) *Device {
-	d := node.state.device(withID(id))
-	if d == nil || d.expired(node.now()) {
+	device := node.state.device(withID(id))
+	if device == nil || device.expired(node.now()) {
 		return nil
 	}
-	if d.Enrollment != "" && d.Temporary {
-		g := node.state.grant(d.Enrollment)
-		if g == nil || g.Revoked || d.Expires.IsZero() {
+	if device.Enrollment != "" && device.Temporary {
+		grant := node.state.grant(device.Enrollment)
+		if grant == nil || grant.Revoked || device.Expires.IsZero() {
 			return nil
 		}
 	}
-	if d.Enrollment != "" && !d.Temporary && (node.ticket == nil || node.ticket.Grant.Key != d.Enrollment || !node.now().Before(node.ticket.Proof.Expires())) {
+	if device.Enrollment != "" && !device.Temporary && (node.ticket == nil || node.ticket.Grant.Key != device.Enrollment || !node.now().Before(node.ticket.Proof.Expires())) {
 		return nil
 	}
-	return d
+	return device
 }
 
-func (d Device) membership() protocol.Membership {
-	if !d.Temporary {
+func (device Device) membership() protocol.Membership {
+	if !device.Temporary {
 		return protocol.Membership{}
 	}
-	return protocol.Membership{Enrollment: d.Enrollment, Expires: d.Expires}
+	return protocol.Membership{Enrollment: device.Enrollment, Expires: device.Expires}
 }
 
 // A recipient might not administer the origin's environment. Always honor
 // its deadline and any revocation already known locally.
-func (node *Node) permits(m protocol.Membership) bool {
-	if m.Enrollment == "" {
-		return m.Expires.IsZero()
+func (node *Node) permits(membership protocol.Membership) bool {
+	if membership.Enrollment == "" {
+		return membership.Expires.IsZero()
 	}
-	g := node.state.grant(m.Enrollment)
-	return (g == nil || !g.Revoked) && node.now().Before(m.Expires)
+	grant := node.state.grant(membership.Enrollment)
+	return (grant == nil || !grant.Revoked) && node.now().Before(membership.Expires)
 }
 
 func (node *Node) hasCloud() bool {
 	if node.ticket != nil && node.now().Before(node.ticket.Proof.Expires()) {
 		return true
 	}
-	return slices.ContainsFunc(node.state.Grants, func(g enrollment.Grant) bool { return !g.Revoked }) ||
-		slices.ContainsFunc(node.state.Devices, func(d Device) bool { return d.Hub })
+	return slices.ContainsFunc(node.state.Grants, func(grant enrollment.Grant) bool { return !grant.Revoked }) ||
+		slices.ContainsFunc(node.state.Devices, func(device Device) bool { return device.Hub })
 }
 
 func (node *Node) environment(key string) string {
 	if node.ticket != nil && node.ticket.Grant.Key == key {
 		return node.ticket.Grant.Name
 	}
-	if g := node.state.grant(key); g != nil {
-		return g.Name
+	if grant := node.state.grant(key); grant != nil {
+		return grant.Name
 	}
 	return ""
 }
 
-func (s *state) grant(key string) *enrollment.Grant {
-	for i := range s.Grants {
-		if s.Grants[i].Key == key {
-			return &s.Grants[i]
+func (state *state) grant(key string) *enrollment.Grant {
+	for index := range state.Grants {
+		if state.Grants[index].Key == key {
+			return &state.Grants[index]
 		}
 	}
 	return nil
@@ -91,7 +93,7 @@ func (node *Node) record(action, name, id string) {
 	events := append(slices.Clone(node.state.Events), protocol.Event{At: node.now().UTC(), Action: action, Environment: name, Device: id})
 	// A revoked machine retries every minute. Its refusals must not push out
 	// the revocation, or the enrollments that came before it.
-	refused := func(e protocol.Event) bool { return e.Action == refusedAction }
+	refused := func(event protocol.Event) bool { return event.Action == refusedAction }
 	for count(events, refused) > refusalLimit {
 		oldest := slices.IndexFunc(events, refused)
 		events = slices.Delete(events, oldest, oldest+1)
@@ -100,8 +102,8 @@ func (node *Node) record(action, name, id string) {
 }
 
 func count(events []protocol.Event, matches func(protocol.Event) bool) (found int) {
-	for _, e := range events {
-		if matches(e) {
+	for _, event := range events {
+		if matches(event) {
 			found++
 		}
 	}
@@ -120,8 +122,8 @@ func (node *Node) admit(apply func(*state) error) error {
 		return err
 	}
 	if err := node.save(); err != nil {
-		for _, d := range node.state.Devices[len(before.Devices):] {
-			delete(node.remote, d.ID)
+		for _, device := range node.state.Devices[len(before.Devices):] {
+			delete(node.remote, device.ID)
 		}
 		node.state = before
 		return err
@@ -130,13 +132,13 @@ func (node *Node) admit(apply func(*state) error) error {
 }
 
 func (node *Node) trustHub(name string) error {
-	return node.admit(func(s *state) error {
-		d := s.device(withName(name))
-		if node.ticket != nil || node.standingCode != "" || d == nil || d.Temporary || d.Reusable || d.Enrollment != "" {
+	return node.admit(func(state *state) error {
+		device := state.device(withName(name))
+		if node.ticket != nil || node.standingCode != "" || device == nil || device.Temporary || device.Reusable || device.Enrollment != "" {
 			return errors.New("only a directly paired personal device can be a hub")
 		}
-		d.Hub = true
-		node.record("trusted-hub", "", d.ID)
+		device.Hub = true
+		node.record("trusted-hub", "", device.ID)
 		return nil
 	})
 }
@@ -166,38 +168,38 @@ func (node *Node) cloudInvite(name string) (protocol.Invitation, error) {
 	}
 	addresses := node.network.Addresses()
 	var invite protocol.Invitation
-	err = node.admit(func(s *state) error {
-		if s.Relay != "" && !secureRelay(s.Relay) {
+	err = node.admit(func(state *state) error {
+		if state.Relay != "" && !secureRelay(state.Relay) {
 			return errors.New("a cloud environment needs the relay to use HTTPS")
 		}
-		for _, g := range s.Grants {
-			if g.Name == name && !g.Revoked {
+		for _, grant := range state.Grants {
+			if grant.Name == name && !grant.Revoked {
 				return fmt.Errorf("revoke %s before replacing its setup credential", name)
 			}
 		}
 		hubs := []string{id}
-		places := enrollment.Places{Relay: s.Relay, Addresses: map[string][]string{}}
+		places := enrollment.Places{Relay: state.Relay, Addresses: map[string][]string{}}
 		if own := onTailnet(addresses); len(own) > 0 {
 			places.Addresses[id] = own
-		} else if s.Relay == "" {
+		} else if state.Relay == "" {
 			return errors.New("cloud machines cannot reach this device; connect it to Tailscale or set an HTTPS relay first")
 		}
-		for _, d := range s.Devices {
-			if !d.Hub {
+		for _, device := range state.Devices {
+			if !device.Hub {
 				continue
 			}
-			hubs = append(hubs, d.ID)
-			if known := onTailnet(d.Addresses); len(known) > 0 {
-				places.Addresses[d.ID] = known
-			} else if s.Relay == "" {
-				return fmt.Errorf("cloud machines cannot reach the hub %s; connect it to Tailscale or set an HTTPS relay first", d.Name)
+			hubs = append(hubs, device.ID)
+			if known := onTailnet(device.Addresses); len(known) > 0 {
+				places.Addresses[device.ID] = known
+			} else if state.Relay == "" {
+				return fmt.Errorf("cloud machines cannot reach the hub %s; connect it to Tailscale or set an HTTPS relay first", device.Name)
 			}
 		}
-		g, code, err := enrollment.Issue(name, places, hubs)
+		grant, code, err := enrollment.Issue(name, places, hubs)
 		if err != nil {
 			return err
 		}
-		s.Grants = append(s.Grants, g)
+		state.Grants = append(state.Grants, grant)
 		node.record("created", name, id)
 		invite.Code = code
 		return nil
@@ -206,12 +208,12 @@ func (node *Node) cloudInvite(name string) (protocol.Invitation, error) {
 }
 
 func (node *Node) revokeCloud(name string) error {
-	return node.change(func(s *state) error {
+	return node.change(func(state *state) error {
 		found := false
-		for i := range s.Grants {
-			if s.Grants[i].Name == name {
+		for index := range state.Grants {
+			if state.Grants[index].Name == name {
 				found = true
-				node.revokeGrant(&s.Grants[i])
+				node.revokeGrant(&state.Grants[index])
 			}
 		}
 		if !found {
@@ -221,16 +223,18 @@ func (node *Node) revokeCloud(name string) error {
 	})
 }
 
-func (node *Node) revokeGrant(g *enrollment.Grant) {
-	if g.Revoked {
+func (node *Node) revokeGrant(grant *enrollment.Grant) {
+	if grant.Revoked {
 		return
 	}
-	g.Revoked = true
-	node.record("revoked", g.Name, "")
-	node.state.Pending = slices.DeleteFunc(node.state.Pending, func(m protocol.Message) bool { return m.From.Enrollment == g.Key || m.Destination.Enrollment == g.Key })
-	for _, d := range slices.Clone(node.state.Devices) {
-		if d.Enrollment == g.Key {
-			node.remove(&node.state, d.ID)
+	grant.Revoked = true
+	node.record("revoked", grant.Name, "")
+	node.state.Pending = slices.DeleteFunc(node.state.Pending, func(message protocol.Message) bool {
+		return message.From.Enrollment == grant.Key || message.Destination.Enrollment == grant.Key
+	})
+	for _, device := range slices.Clone(node.state.Devices) {
+		if device.Enrollment == grant.Key {
+			node.remove(&node.state, device.ID)
 		}
 	}
 }
@@ -238,46 +242,46 @@ func (node *Node) revokeGrant(g *enrollment.Grant) {
 // Both ends must explicitly trust the other. Only public records for the
 // original set of hubs travel with greetings. A revocation always wins.
 func (node *Node) grantsFor(id string) []enrollment.Grant {
-	d := node.active(id)
-	if d == nil || !d.Hub {
+	device := node.active(id)
+	if device == nil || !device.Hub {
 		return nil
 	}
 	var out []enrollment.Grant
-	for _, g := range node.state.Grants {
-		if slices.Contains(g.Hubs, id) {
-			out = append(out, g)
+	for _, grant := range node.state.Grants {
+		if slices.Contains(grant.Hubs, id) {
+			out = append(out, grant)
 		}
 	}
 	return out
 }
 
 func (node *Node) mergeGrants(id string, incoming []enrollment.Grant) {
-	d := node.active(id)
-	if d == nil || !d.Hub {
+	device := node.active(id)
+	if device == nil || !device.Hub {
 		return
 	}
 	changed := false
-	for _, g := range incoming {
-		if !g.Valid() || !slices.Contains(g.Hubs, node.id) || !slices.Contains(g.Hubs, id) {
+	for _, grant := range incoming {
+		if !grant.Valid() || !slices.Contains(grant.Hubs, node.id) || !slices.Contains(grant.Hubs, id) {
 			continue
 		}
-		existing := node.state.grant(g.Key)
+		existing := node.state.grant(grant.Key)
 		if existing == nil {
 			// Only the issuing hub can introduce a new verifier. Any member
 			// hub can relay a revocation, including before its grant arrives.
-			if !g.Revoked && g.Hubs[0] != id {
+			if !grant.Revoked && grant.Hubs[0] != id {
 				continue
 			}
-			revoked := g.Revoked
-			g.Revoked = false
-			node.state.Grants = append(node.state.Grants, g)
+			revoked := grant.Revoked
+			grant.Revoked = false
+			node.state.Grants = append(node.state.Grants, grant)
 			if revoked {
-				node.revokeGrant(node.state.grant(g.Key))
+				node.revokeGrant(node.state.grant(grant.Key))
 			} else {
-				node.record("synchronized", g.Name, id)
+				node.record("synchronized", grant.Name, id)
 			}
 			changed = true
-		} else if !existing.Revoked && g.Revoked && slices.Contains(existing.Hubs, id) {
+		} else if !existing.Revoked && grant.Revoked && slices.Contains(existing.Hubs, id) {
 			node.revokeGrant(existing)
 			changed = true
 		}
@@ -287,31 +291,31 @@ func (node *Node) mergeGrants(id string, incoming []enrollment.Grant) {
 	}
 }
 
-func (node *Node) enroll(id string, r protocol.CloudRequest) (protocol.PairAnswer, error) {
+func (node *Node) enroll(id string, request protocol.CloudRequest) (protocol.PairAnswer, error) {
 	var answer protocol.PairAnswer
-	err := node.admit(func(s *state) error {
-		g := s.grant(r.Proof.Key)
+	err := node.admit(func(state *state) error {
+		grant := state.grant(request.Proof.Key)
 		now := node.now()
-		if g == nil || !g.Accepts(node.id, id, r.Proof, now) || slices.Contains(s.Removed, id) || id == node.id {
+		if grant == nil || !grant.Accepts(node.id, id, request.Proof, now) || slices.Contains(state.Removed, id) || id == node.id {
 			// Bound the disk work caused by unauthenticated requests. Only the
 			// transport identity and local environment name enter the history.
 			if now.Sub(node.lastRefusal) >= time.Minute && deviceID.MatchString(id) {
 				node.lastRefusal = now
-				node.record(refusedAction, node.environment(r.Proof.Key), id)
+				node.record(refusedAction, node.environment(request.Proof.Key), id)
 				node.save()
 			}
 			return errCloud
 		}
 		answer = protocol.PairAnswer{Name: node.device, Reusable: true}
-		if d := s.device(withID(id)); d != nil {
-			if d.Enrollment != g.Key || !d.Temporary || d.expired(now) || !d.Expires.Equal(r.Proof.Expires()) {
+		if device := state.device(withID(id)); device != nil {
+			if device.Enrollment != grant.Key || !device.Temporary || device.expired(now) || !device.Expires.Equal(request.Proof.Expires()) {
 				return errCloud
 			}
-			d.LastSeen = now
+			device.LastSeen = now
 			return nil
 		}
-		node.addCloudDevice(id, cloudName+id[:cloudNameLength], usable(r.Route), g.Key, r.Proof.Expires(), true)
-		node.record("enrolled", g.Name, id)
+		node.addCloudDevice(id, cloudName+id[:cloudNameLength], usable(request.Route), grant.Key, request.Proof.Expires(), true)
+		node.record("enrolled", grant.Name, id)
 		return nil
 	})
 	return answer, err
@@ -328,14 +332,14 @@ func (node *Node) addCloudDevice(id, name string, route protocol.Route, key stri
 
 func (node *Node) expireMemberships() {
 	now := node.now()
-	if !slices.ContainsFunc(node.devices(), func(d Device) bool { return d.expired(now) }) {
+	if !slices.ContainsFunc(node.devices(), func(device Device) bool { return device.expired(now) }) {
 		return
 	}
-	node.change(func(s *state) error {
-		for _, d := range slices.Clone(s.Devices) {
-			if d.expired(now) {
-				node.record("expired", node.environment(d.Enrollment), d.ID)
-				node.forget(s, d.ID)
+	node.change(func(state *state) error {
+		for _, device := range slices.Clone(state.Devices) {
+			if device.expired(now) {
+				node.record("expired", node.environment(device.Enrollment), device.ID)
+				node.forget(state, device.ID)
 			}
 		}
 		return nil
@@ -343,21 +347,21 @@ func (node *Node) expireMemberships() {
 }
 
 func (node *Node) joinHubs(ctx context.Context) {
-	t := node.ticket
+	ticket := node.ticket
 	now := node.now()
-	if !now.Before(t.Proof.Expires()) || now.Sub(node.lastJoinTry) < joinRetryInterval {
+	if !now.Before(ticket.Proof.Expires()) || now.Sub(node.lastJoinTry) < joinRetryInterval {
 		return
 	}
 	node.lastJoinTry = now
 	id, err := node.startNetwork()
-	if err != nil || id != t.Device {
+	if err != nil || id != ticket.Device {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, joinTimeout)
 	defer cancel()
-	request := protocol.CloudRequest{Proof: t.Proof, Route: node.route()}
+	request := protocol.CloudRequest{Proof: ticket.Proof, Route: node.route()}
 	var group sync.WaitGroup
-	for _, hub := range t.Grant.Hubs {
+	for _, hub := range ticket.Grant.Hubs {
 		node.mutex.Lock()
 		removed := slices.Contains(node.state.Removed, hub)
 		node.mutex.Unlock()
@@ -365,18 +369,18 @@ func (node *Node) joinHubs(ctx context.Context) {
 			continue
 		}
 		group.Go(func() {
-			route := usable(protocol.Route{Relay: t.Relay, Addresses: t.Addresses[hub]})
+			route := usable(protocol.Route{Relay: ticket.Relay, Addresses: ticket.Addresses[hub]})
 			answer, err := node.peer(Device{ID: hub, Route: route}).Enroll(ctx, request)
 			if err != nil {
 				return
 			}
-			node.admit(func(s *state) error {
-				if slices.Contains(s.Removed, hub) || !node.now().Before(t.Proof.Expires()) {
+			node.admit(func(state *state) error {
+				if slices.Contains(state.Removed, hub) || !node.now().Before(ticket.Proof.Expires()) {
 					return errCloud
 				}
-				if s.device(withID(hub)) == nil {
-					node.addCloudDevice(hub, answer.Name, route, t.Grant.Key, t.Proof.Expires(), false)
-					node.record("joined", t.Grant.Name, hub)
+				if state.device(withID(hub)) == nil {
+					node.addCloudDevice(hub, answer.Name, route, ticket.Grant.Key, ticket.Proof.Expires(), false)
+					node.record("joined", ticket.Grant.Name, hub)
 				}
 				return nil
 			})

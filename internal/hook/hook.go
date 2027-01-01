@@ -70,6 +70,9 @@ func (event input) editedFiles() []string {
 		}
 		return []string{filepath.Join(event.Directory, edited.Path)}
 	case "Edit", "Write":
+		if edited.File == "" {
+			return nil
+		}
 		return []string{edited.File}
 	case "apply_patch":
 		var files []string
@@ -103,10 +106,11 @@ func (runner Runner) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := runner.handle(ctx, event); err != nil {
+	wrote, err := runner.handle(ctx, event)
+	if err != nil {
 		return err
 	}
-	if runner.Agent == "antigravity" && event.Event != "SessionStart" && event.Event != "UserPromptSubmit" {
+	if runner.Agent == "antigravity" && !wrote {
 		return json.NewEncoder(runner.Output).Encode(struct{}{})
 	}
 	if event.Event == "PermissionRequest" && runner.InTerminal && event.Subagent == "" {
@@ -148,7 +152,7 @@ func (runner Runner) askOutside(ctx context.Context, event input) error {
 	})
 }
 
-func (runner Runner) handle(ctx context.Context, event input) error {
+func (runner Runner) handle(ctx context.Context, event input) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeLimit)
 	defer cancel()
 	switch event.Event {
@@ -158,35 +162,35 @@ func (runner Runner) handle(ctx context.Context, event input) error {
 			status = protocol.StatusBusy
 		}
 		if err := runner.register(ctx, event, status); err != nil {
-			return err
+			return false, err
 		}
-		return runner.addContext(ctx, event)
+		return true, runner.addContext(ctx, event)
 	case "UserPromptSubmit":
 		if err := runner.register(ctx, event, protocol.StatusBusy); err != nil {
-			return err
+			return false, err
 		}
-		return runner.addContext(ctx, event)
+		return true, runner.addContext(ctx, event)
 	case "PostToolUse":
 		if event.Subagent != "" {
-			return runner.claimEditedBranches(ctx, event)
+			return false, runner.claimEditedBranches(ctx, event)
 		}
 		if err := runner.register(ctx, event, protocol.StatusBusy); err != nil {
-			return err
+			return false, err
 		}
 		if err := runner.claimEditedBranches(ctx, event); err != nil {
-			return err
+			return false, err
 		}
-		return runner.addContext(ctx, event)
+		return true, runner.addContext(ctx, event)
 	case "PermissionRequest":
-		return runner.register(ctx, event, protocol.StatusBlocked)
+		return false, runner.register(ctx, event, protocol.StatusBlocked)
 	case "Interrupt":
-		return runner.register(ctx, event, protocol.StatusIdle)
+		return false, runner.register(ctx, event, protocol.StatusIdle)
 	case "Stop":
 		return runner.stop(ctx, event)
 	case "SessionEnd":
-		return runner.Client.End(ctx, event.SessionID)
+		return false, runner.Client.End(ctx, event.SessionID)
 	}
-	return nil
+	return false, nil
 }
 
 func (runner Runner) claimEditedBranches(ctx context.Context, event input) error {
@@ -323,15 +327,15 @@ func (runner Runner) addContext(ctx context.Context, event input) error {
 	})
 }
 
-func (runner Runner) stop(ctx context.Context, event input) error {
+func (runner Runner) stop(ctx context.Context, event input) (bool, error) {
 	if err := runner.register(ctx, event, protocol.StatusIdle); err != nil {
-		return err
+		return false, err
 	}
 	messages, err := runner.Client.Receive(ctx, event.SessionID, false)
 	if err != nil || len(messages) == 0 {
-		return err
+		return false, err
 	}
-	return json.NewEncoder(runner.Output).Encode(map[string]string{"decision": "block", "reason": Render(messages)})
+	return true, json.NewEncoder(runner.Output).Encode(map[string]string{"decision": "block", "reason": Render(messages)})
 }
 
 func Render(messages []protocol.Message) string {

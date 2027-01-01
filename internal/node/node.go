@@ -186,7 +186,9 @@ func (node *Node) claim(request protocol.ClaimRequest) error {
 		}
 		for index := range state.Sessions {
 			holder := &state.Sessions[index]
-			holder.Claims = slices.DeleteFunc(slices.Clone(holder.Claims), func(claim protocol.Claim) bool { return claim == request.Claim })
+			if slices.Contains(holder.Claims, request.Claim) {
+				holder.Claims = slices.DeleteFunc(slices.Clone(holder.Claims), func(claim protocol.Claim) bool { return claim == request.Claim })
+			}
 		}
 		claims := slices.Insert(session.Claims, 0, request.Claim)
 		session.Claims = claims[:min(len(claims), claimLimit)]
