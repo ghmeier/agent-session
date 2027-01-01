@@ -31,7 +31,7 @@ Without Homebrew, download the archive for your machine from the
 When `pi` or `agy` is on your PATH, `ase setup` installs the Pi extension in
 `~/.pi/agent/extensions/` (or under `PI_CODING_AGENT_DIR`) or adds an `agent-session` entry to
 `~/.gemini/config/hooks.json`. Restart the harness. Run `ase who` to see the registered session.
-Use `ase setup --check` to verify the files without changing them. Setup leaves custom versions alone.
+Use `ase setup --check` to verify the files without changing them. Setup updates the extension after an upgrade, but leaves one that you edited alone.
 
 Pi checks for mail before a prompt and after tools. Antigravity checks before each model invocation.
 Pi also reports the last reply from its saved session. Permission questions and usage limits depend on the

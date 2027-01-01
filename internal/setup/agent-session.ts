@@ -10,7 +10,7 @@ export default function (pi: ExtensionAPI) {
         cwd: ctx.cwd, transcript_path: ctx.sessionManager.getSessionFile(), ...extra,
       });
       const output = execFileSync("ase", ["hook", "pi"], {
-        cwd: ctx.cwd, input, encoding: "utf8", timeout: 20000,
+        cwd: ctx.cwd, input, encoding: "utf8", timeout: 20000, stdio: "pipe",
       });
       return output && JSON.parse(output).hookSpecificOutput?.additionalContext;
     } catch (error) {
@@ -35,6 +35,6 @@ export default function (pi: ExtensionAPI) {
     });
     if (content) pi.sendMessage({ customType: "ase", content, display: true });
   });
-  pi.on("agent_end", async (_, ctx) => { hook(ctx, "Interrupt"); });
+  pi.on("agent_settled", async (_, ctx) => { hook(ctx, "Interrupt"); });
   pi.on("session_shutdown", async (_, ctx) => { hook(ctx, "SessionEnd"); });
 }

@@ -403,8 +403,15 @@ func TestPortableSetup(t *testing.T) {
 	if !strings.Contains(m.read(extension), "session_start") || !strings.Contains(m.read(hooks), "agent-plan") || !strings.Contains(m.read(hooks), "ase hook antigravity") {
 		t.Fatal(m.read(hooks))
 	}
-	m.write(extension, "custom")
-	if ok, _ := m.run(Setup{}, ""); ok || m.read(extension) != "custom" {
+	m.write(extension, string(sealed([]byte("an earlier release\n"))))
+	if ok, _ := m.run(Setup{CheckOnly: true}, ""); ok {
+		t.Fatal("outdated extension passed check")
+	}
+	if ok, out := m.run(Setup{}, ""); !ok || !strings.Contains(m.read(extension), "session_start") {
+		t.Fatal("outdated extension was not updated", out)
+	}
+	m.write(extension, m.read(extension)+"custom")
+	if ok, _ := m.run(Setup{}, ""); ok || !strings.HasSuffix(m.read(extension), "custom") {
 		t.Fatal("overwrote user extension")
 	}
 }

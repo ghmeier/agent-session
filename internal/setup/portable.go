@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -19,7 +20,9 @@ func (setup *Setup) prepareHooks(program string) error {
 		if err != nil {
 			return err
 		}
-		return setup.installHooks(path, current != nil, bytes.Equal(current, piExtension), piExtension)
+		wanted := sealed(piExtension)
+		edited := current != nil && !isSealed(current)
+		return setup.installHooks(path, edited, bytes.Equal(current, wanted), wanted)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -46,14 +49,25 @@ func (setup *Setup) prepareHooks(program string) error {
 	return setup.installHooks(path, hooks.get("agent-session") != nil, reflect.DeepEqual(current, entry), hooks.with("agent-session", wanted).encode())
 }
 
-func (setup *Setup) installHooks(path string, exists, installed bool, content []byte) error {
+const seal = "// Installed by ase setup, which updates this file as long as you do not edit it: "
+
+func sealed(content []byte) []byte {
+	return fmt.Appendf(bytes.Clone(content), "%s%x\n", seal, sha256.Sum256(content))
+}
+
+func isSealed(file []byte) bool {
+	start := bytes.LastIndex(file, []byte(seal))
+	return start >= 0 && bytes.Equal(file, sealed(file[:start]))
+}
+
+func (setup *Setup) installHooks(path string, edited, installed bool, content []byte) error {
 	switch {
 	case installed:
 		setup.good("Hooks installed in %s.", path)
-	case exists:
+	case edited:
 		return fmt.Errorf("different agent-session hooks in %s, left unchanged", path)
 	case setup.CheckOnly:
-		setup.missing("Hooks missing in %s.", path)
+		setup.missing("Hooks missing or out of date in %s.", path)
 	default:
 		if err := writeConfiguration(path, content); err != nil {
 			return err
